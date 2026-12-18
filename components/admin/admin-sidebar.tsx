@@ -17,10 +17,10 @@ import { Button } from "@/components/ui/button"
 import { signOut } from "@/app/auth/actions"
 import { Terminology, BusinessType } from "@/lib/dictionaries"
 import { getPendingRequests } from "@/app/[slug]/admin/staff/actions"
-import { ApprovalSidePanel } from "./approval-side-panel"
-import { getBusinessIcon } from "@/lib/business-icons"
+import { ApprovalSidePanel, type PanelRequests } from "./approval-side-panel"
 import { ReportBugModal } from "./report-bug-modal"
 import { getShopUrl } from "@/lib/domain"
+import { BusinessTypeIcon } from "@/components/icons/business-type-icon"
 
 export function AdminSidebar({
   children,
@@ -40,16 +40,15 @@ export function AdminSidebar({
     email?: string | null
   } | null
 }) {
-  const BusinessIcon = getBusinessIcon(businessType)
   const pathname = usePathname()
   const [mobileOpen, setMobileOpen] = useState(false)
-  const [pendingRequests, setPendingRequests] = useState<{ schedules: any[], timeOff: any[], appointments: any[] }>({ schedules: [], timeOff: [], appointments: [] })
+  const [pendingRequests, setPendingRequests] = useState<PanelRequests>({ schedules: [], timeOff: [], appointments: [] })
   const [isPanelOpen, setIsPanelOpen] = useState(false)
 
   useEffect(() => {
     if (shopId) {
       getPendingRequests(shopId).then(data => {
-        if (data) setPendingRequests(data as any)
+        if (data) setPendingRequests(data)
       })
     }
   }, [shopId])
@@ -71,7 +70,7 @@ export function AdminSidebar({
         <div className={cn("flex flex-1 items-center justify-between gap-4 transition-opacity duration-200", mobileOpen && "opacity-0 pointer-events-none lg:opacity-100 lg:pointer-events-auto")}>
           <Link href={`/admin`} className="flex items-center gap-2.5 lg:hidden">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
-              <BusinessIcon className="h-4 w-4" />
+              <BusinessTypeIcon businessType={businessType} className="h-4 w-4" />
             </div>
             <span className="font-bold text-sidebar-foreground tracking-tight">Bookia</span>
           </Link>
@@ -163,7 +162,7 @@ export function AdminSidebar({
         <div className="flex h-16 items-center justify-between border-b border-sidebar-border px-6 gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20 shrink-0">
-              <BusinessIcon className="h-4.5 w-4.5" />
+              <BusinessTypeIcon businessType={businessType} className="h-4.5 w-4.5" />
             </div>
             <span className="text-xl font-bold text-sidebar-foreground tracking-tight truncate">Bookia</span>
           </div>

@@ -1,13 +1,16 @@
 "use server"
 
 import prisma from "@/lib/prisma"
-import { getAvailableSlots, checkStaffConflict } from "@/lib/availability"
+import { getAvailableSlots, getAvailableStaff, checkStaffConflict } from "@/lib/availability"
 import { createClient } from "@/lib/supabase/server"
 import { combineDateAndTime } from "@/lib/date-utils"
 import { triggerAppointmentNotifications } from "@/lib/email/trigger-notifications"
+import type { ServiceSnapshot } from "@/lib/appointment-pricing"
 import { z } from "zod"
 import { revalidatePath } from "next/cache"
 import { AppointmentStatus } from "@prisma/client"
+import { validateBookingContact } from "@/lib/booking-contact"
+import { normalizePhone, phoneLookupVariants } from "@/lib/phone"
 
 const bookingSchema = z.object({
   shopId: z.string().min(1),
@@ -15,9 +18,10 @@ const bookingSchema = z.object({
   staffId: z.string().min(1),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   time: z.string().regex(/^\d{2}:\d{2}$/),
-  customerName: z.string().min(2),
-  customerPhone: z.string().optional(),
-  customerEmail: z.string().email("Email inválido").optional().or(z.literal("")),
+  // Contact fields are checked by validateBookingContact (same rules as the form).
+  customerName: z.string().max(200),
+  customerPhone: z.string().max(40).optional(),
+  customerEmail: z.string().max(254).optional(),
   customerId: z.string().optional(),
   isAdminBooking: z.boolean().optional(),
   rescheduleId: z.string().optional(),
@@ -55,7 +59,25 @@ export async function createBooking(rawData: unknown) {
     return { success: false, error: "Datos de reserva inválidos" }
   }
 
-  const { shopId, serviceIds, staffId, date, time, customerName, customerPhone, customerEmail: inputCustomerEmail, customerId: inputCustomerId, isAdminBooking, rescheduleId } = validated.data
+  const { shopId, serviceIds, staffId, date, time, customerName: rawCustomerName, customerPhone: rawCustomerPhone, customerEmail: inputCustomerEmail, customerId: inputCustomerId, isAdminBooking, rescheduleId } = validated.data
+
+  // Admin bookings for an existing client may carry a legacy phone (or none) from the DB.
+  const isExistingClientAdminBooking = Boolean(isAdminBooking && inputCustomerId)
+  const contactErrors = validateBookingContact({
+    name: rawCustomerName,
+    phone: rawCustomerPhone ?? "",
+    email: inputCustomerEmail ?? "",
+    requirePhone: !isExistingClientAdminBooking,
+  })
+  if (isExistingClientAdminBooking) delete contactErrors.phone
+  const contactError = contactErrors.name || contactErrors.phone || contactErrors.email
+  if (contactError) {
+    return { success: false, error: contactError }
+  }
+
+  const customerName = rawCustomerName.trim()
+  // Stored in E.164 (+50688888888) so WhatsApp links and lookups are consistent.
+  const customerPhone = normalizePhone(rawCustomerPhone) ?? (rawCustomerPhone?.trim() || undefined)
 
   // 1. Get services to calculate end time and capture total price
   // SECURITY FIX: Mandatory shopId filter to prevent cross-tenant service selection
@@ -77,40 +99,33 @@ export async function createBooking(rawData: unknown) {
   const startTime = combineDateAndTime(date, time)
   const endTime = new Date(startTime.getTime() + totalDuration * 60 * 1000)
 
-  // 3. Resolve staff (if "auto", find the first available)
+  // 3. Resolve staff. Customer bookings must fit the staff's approved hours, breaks and time
+  // off; admin bookings only need to be free of overlapping appointments (admins may book
+  // outside regular hours). The appointment being rescheduled doesn't count as a conflict.
   let resolvedStaffId: string | null = null
 
   if (staffId === "auto") {
-    const staffMembers = await prisma.shopMember.findMany({
-      where: { shopId, role: { in: ["STAFF", "OWNER"] } },
-      select: { userId: true }
+    const availableStaff = await getAvailableStaff(shopId, date, time, totalDuration, {
+      excludeAppointmentId: rescheduleId,
     })
-
-    // Shuffle staff members randomly (Fisher-Yates)
-    for (let i = staffMembers.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [staffMembers[i], staffMembers[j]] = [staffMembers[j], staffMembers[i]];
-    }
-
-    for (const member of staffMembers) {
-      const hasConflict = await checkStaffConflict(shopId, member.userId, startTime, endTime)
-      if (!hasConflict) {
-        resolvedStaffId = member.userId
-        break
-      }
-    }
-
-    if (!resolvedStaffId) {
+    if (availableStaff.length === 0) {
       return { success: false, error: "No hay disponibilidad para este horario" }
     }
-  } else {
-    // Validate the specific staff is still available
-    const hasConflict = await checkStaffConflict(shopId, staffId, startTime, endTime)
-
+    resolvedStaffId = availableStaff[Math.floor(Math.random() * availableStaff.length)].id
+  } else if (isAdminBooking) {
+    const hasConflict = await checkStaffConflict(shopId, staffId, startTime, endTime, rescheduleId)
     if (hasConflict) {
       return { success: false, error: "Este horario ya fue reservado" }
     }
-
+    resolvedStaffId = staffId
+  } else {
+    const available = await getAvailableStaff(shopId, date, time, totalDuration, {
+      staffId,
+      excludeAppointmentId: rescheduleId,
+    })
+    if (available.length === 0) {
+      return { success: false, error: "Este horario ya no está disponible" }
+    }
     resolvedStaffId = staffId
   }
 
@@ -159,7 +174,7 @@ export async function createBooking(rawData: unknown) {
 
     if (!customerId && customerPhone) {
       const existingUser = await prisma.user.findFirst({
-        where: { phone: customerPhone }
+        where: { phone: { in: phoneLookupVariants(customerPhone) } }
       })
 
       if (existingUser) {
@@ -246,88 +261,45 @@ export async function createBooking(rawData: unknown) {
   return { success: true, appointmentId: appointment.id } as const
 }
 
+/** Total duration in minutes of the given services (only those belonging to the shop). */
+async function getServicesDuration(shopId: string, serviceIds: string[] | undefined): Promise<number | undefined> {
+  if (!serviceIds || serviceIds.length === 0) return undefined
+  const services = await prisma.service.findMany({
+    where: { id: { in: serviceIds }, shopId },
+    select: { duration: true }
+  })
+  if (services.length === 0) return undefined
+  return services.reduce((acc, s) => acc + s.duration, 0)
+}
+
 export async function fetchAvailableSlots(
   shopId: string,
   staffId: string,
   dateStr: string,
-  excludeAppointmentId?: string
+  options: { excludeAppointmentId?: string; serviceIds?: string[] } = {}
 ): Promise<string[]> {
-  const validated = querySchema.safeParse({ shopId, staffId, date: dateStr, excludeAppointmentId })
+  const { excludeAppointmentId, serviceIds } = options
+  const validated = querySchema.safeParse({ shopId, staffId, date: dateStr, excludeAppointmentId, serviceIds })
   if (!validated.success) return []
 
-  return getAvailableSlots(shopId, staffId, dateStr, excludeAppointmentId)
+  const duration = await getServicesDuration(shopId, serviceIds)
+  return getAvailableSlots(shopId, staffId, dateStr, excludeAppointmentId, duration)
 }
 
 export async function getAvailableStaffForSlot(
   shopId: string,
   date: string,
   time: string,
-  serviceIds: string[]
+  serviceIds: string[],
+  excludeAppointmentId?: string
 ): Promise<{ id: string; name: string }[]> {
-  const validated = querySchema.safeParse({ shopId, date, time, serviceIds })
+  const validated = querySchema.safeParse({ shopId, date, time, serviceIds, excludeAppointmentId })
   if (!validated.success) return []
 
-  // 1. Get services to calculate total duration
-  const services = await prisma.service.findMany({
-    where: {
-      id: { in: serviceIds },
-      shopId: shopId
-    }
-  })
-  if (services.length === 0) return []
+  const duration = await getServicesDuration(shopId, serviceIds)
+  if (!duration) return []
 
-  const totalDuration = services.reduce((acc, s) => acc + s.duration, 0)
-  const startTime = combineDateAndTime(date, time)
-  const endTime = new Date(startTime.getTime() + totalDuration * 60000)
-
-  // 2. Fetch all shop members and their schedules in a single query
-  const dayOfWeek = startTime.getDay()
-  const staffMembers = await prisma.shopMember.findMany({
-    where: { shopId, role: { in: ["STAFF", "OWNER"] } },
-    include: {
-      user: {
-        include: {
-          staffSchedules: {
-            where: { shopId, dayOfWeek }
-          }
-        }
-      }
-    } as any
-  })
-
-  // 3. PERFORMANCE OPTIMIZATION: Fetch ALL appointments for this shop on this day once
-  const dayStart = combineDateAndTime(date, "00:00")
-  const dayEnd = combineDateAndTime(date, "23:59")
-  const allAppointments = await prisma.appointment.findMany({
-    where: {
-      shopId,
-      startTime: { gte: dayStart, lte: dayEnd },
-      status: { not: "CANCELLED" }
-    },
-    select: { staffId: true, startTime: true, endTime: true }
-  })
-
-  const availableStaff = []
-  for (const member of (staffMembers as any)) {
-    const staffId = member.userId
-    const staffSchedule = member.user.staffSchedules[0]
-
-    // OFF-DUTY LOGIC: If a staff schedule exists and it's closed, they are off-duty
-    if (staffSchedule && !staffSchedule.isOpen) continue
-
-    // Check if appointment overlaps with any of this staff's existing appointments
-    const hasConflict = allAppointments.some(app =>
-      app.staffId === staffId &&
-      startTime < app.endTime &&
-      endTime > app.startTime
-    )
-
-    if (!hasConflict) {
-      availableStaff.push({ id: staffId, name: member.user.name || "Sin nombre" })
-    }
-  }
-
-  return availableStaff
+  return getAvailableStaff(shopId, date, time, duration, { excludeAppointmentId })
 }
 
 async function validateAdminSession(shopId: string) {
@@ -392,7 +364,7 @@ export async function updateBooking(rawData: unknown) {
     staffId: z.string().min(1),
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     time: z.string().regex(/^\d{2}:\d{2}$/),
-    status: z.nativeEnum(AppointmentStatus).optional(),
+    status: z.enum(AppointmentStatus).optional(),
     customerName: z.string().optional(),
     customerPhone: z.string().optional(),
   })
@@ -439,7 +411,7 @@ export async function updateBooking(rawData: unknown) {
   try {
     const hasStaffChanged = existingAppointment.staffId !== staffId
     // --- Intelligent Snapshot Merging ---
-    const oldDetails = (existingAppointment.serviceDetails as any[]) || []
+    const oldDetails = (existingAppointment.serviceDetails as ServiceSnapshot[] | null) || []
     const finalServiceDetails = services.map(s => {
       // If the service was already in the appointment, keep its historical details
       const existingDetail = oldDetails.find(d => d.id === s.id)

@@ -3,10 +3,12 @@ import { createClient } from "@/lib/supabase/server"
 import prisma from "@/lib/prisma"
 import { getRedirectPath } from "@/lib/auth-utils"
 import { getSubdomain, getShopUrl } from "@/lib/domain"
+import { resolvePostLoginPath } from "@/lib/safe-redirect"
 
 export async function GET(request: Request) {
   const url = new URL(request.url)
   const code = url.searchParams.get("code")
+  const next = url.searchParams.get("next")
   // Shop context comes from the subdomain the callback lands on, not a path param.
   // NOTE: build the redirect base from the Host header, NOT `url.origin` —
   // `request.url` reports the internal server origin (localhost), losing the
@@ -20,7 +22,11 @@ export async function GET(request: Request) {
   if (code) {
     const supabase = await createClient()
     const { error } = await supabase.auth.exchangeCodeForSession(code)
-    
+    if (error) {
+      // e.g. missing/stale PKCE code-verifier cookie. Logged so intermittent failures can be diagnosed.
+      console.error("OAuth code exchange failed:", error.name, error.message)
+    }
+
     if (!error) {
       const { data: { user } } = await supabase.auth.getUser()
       
@@ -96,13 +102,16 @@ export async function GET(request: Request) {
         }
 
         // Destination is root-relative; `base` is the shop's subdomain.
-        const redirectPath = await getRedirectPath(currentUserState, shopSlug)
+        const redirectPath = resolvePostLoginPath(await getRedirectPath(currentUserState, shopSlug), next)
 
         return NextResponse.redirect(`${base}${redirectPath}`)
       }
     }
   }
 
-  // Authentication exchange failed or missing code parameter
-  return NextResponse.redirect(`${base}/login?error=Autenticación+con+Google+fallida`)
+  // Authentication exchange failed or missing code parameter (the provider may report why).
+  if (!code) {
+    console.error("OAuth callback without code:", url.searchParams.get("error"), url.searchParams.get("error_description"))
+  }
+  return NextResponse.redirect(`${base}/login?error=google`)
 }

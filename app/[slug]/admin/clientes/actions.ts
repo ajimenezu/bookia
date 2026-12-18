@@ -1,21 +1,23 @@
 "use server"
 
+import type { User } from "@supabase/supabase-js"
 import { revalidatePath } from "next/cache"
 import prisma from "@/lib/prisma"
 import { requireAdmin } from "@/lib/auth-utils"
 import { createServiceRoleClient } from "@/lib/supabase/service-role"
 import { z } from "zod"
-import { Role } from "@prisma/client"
-import { formatLastVisit } from "@/lib/date-utils"
-import { calculateAppointmentPrice } from "@/lib/appointments"
+import type { Prisma } from "@prisma/client"
+import { calculateAppointmentPrice } from "@/lib/appointment-pricing"
 import { getTerminology } from "@/lib/dictionaries"
 import { getShopUrl } from "@/lib/domain"
+import { getErrorMessage } from "@/lib/utils"
+import { fetchClientRows, phoneMatchedAppointmentIds } from "@/lib/clients"
 
 
 
 const userSchema = z.object({
   name: z.string().optional(),
-  email: z.string().email("Email inválido"),
+  email: z.email("Email inválido"),
   phone: z.string().min(8, "Teléfono inválido").optional().or(z.literal("")),
   role: z.enum(["SUPER_ADMIN", "OWNER", "STAFF", "CUSTOMER"]),
   shopId: z.string().min(1, "El ID de la tienda es obligatorio"),
@@ -31,6 +33,32 @@ const userSchema = z.object({
     .pipe(z.array(z.string())),
 })
 
+/**
+ * Find a Supabase Auth user by email. The Admin API has no lookup by email, so try the
+ * Prisma row first (its id is the Auth id), then page through `listUsers` (default page = 50).
+ */
+async function findAuthUserByEmail(
+  supabaseAdmin: ReturnType<typeof createServiceRoleClient>,
+  email: string
+): Promise<User | null> {
+  const target = email.toLowerCase()
+
+  const dbUser = await prisma.user.findUnique({ where: { email }, select: { id: true } })
+  if (dbUser) {
+    const { data } = await supabaseAdmin.auth.admin.getUserById(dbUser.id)
+    if (data?.user?.email?.toLowerCase() === target) return data.user
+  }
+
+  const perPage = 1000
+  for (let page = 1; ; page++) {
+    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage })
+    if (error) throw new Error(error.message)
+    const match = data.users.find(u => u.email?.toLowerCase() === target)
+    if (match) return match
+    if (data.users.length < perPage) return null
+  }
+}
+
 export async function createUser(formData: FormData) {
   const rawData = {
     name: formData.get("name"),
@@ -43,7 +71,7 @@ export async function createUser(formData: FormData) {
 
   const validated = userSchema.safeParse(rawData)
   if (!validated.success) {
-    return { success: false, error: validated.error.errors[0].message }
+    return { success: false, error: validated.error.issues[0].message }
   }
 
   const { name, email, phone, role, shopId: targetShopId, serviceIds } = validated.data
@@ -75,7 +103,7 @@ export async function createUser(formData: FormData) {
 
     // 1. Invite the user via email — they set their own password by clicking the link.
     //    No temporary credentials are ever generated or stored.
-    let authUser: any
+    let authUser: User | null = null
     const { data: inviteData, error: inviteError } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
       data: {
         full_name: name,
@@ -84,7 +112,7 @@ export async function createUser(formData: FormData) {
         shop_slug: shop.slug,
         shop_name: shop.name,
         shop_logo_url: shop.logoUrl ?? null,
-        invited_by: (inviter as any).name ?? (inviter as any).email,
+        invited_by: (inviter.user_metadata?.full_name as string | undefined) ?? inviter.email,
       },
       redirectTo: `${getShopUrl(shop.slug)}/update-password`,
     })
@@ -95,8 +123,7 @@ export async function createUser(formData: FormData) {
       const alreadyExists = msg.includes("already") || msg.includes("registered") || msg.includes("exist")
       if (!alreadyExists) throw new Error(inviteError.message)
 
-      const { data: list } = await supabaseAdmin.auth.admin.listUsers()
-      const existing = list?.users.find((u: any) => u.email === email)
+      const existing = await findAuthUserByEmail(supabaseAdmin, email)
       if (!existing) throw new Error("El usuario ya existe en Auth pero no se pudo recuperar")
       authUser = existing
     } else {
@@ -160,9 +187,9 @@ export async function createUser(formData: FormData) {
 
     revalidatePath("/", "layout")
     return { success: true }
-  } catch (error: any) {
+  } catch (error) {
     console.error("CREATE_USER_ERROR:", error)
-    return { success: false, error: error.message || "Error al crear el usuario" } as const
+    return { success: false, error: getErrorMessage(error, "Error al crear el usuario") } as const
   }
 }
 
@@ -181,9 +208,34 @@ export async function getShopServices(shopIdRaw: string) {
       orderBy: { name: "asc" }
     })
     return { success: true, data: services } as const
-  } catch (error: any) {
-    return { success: false, error: error.message } as const
+  } catch (error) {
+    return { success: false, error: getErrorMessage(error) } as const
   }
+}
+
+/** Appointment fields shown in the client history. */
+const clientAppointmentInclude = {
+  staff: { select: { id: true, name: true } },
+  services: { select: { id: true, name: true, price: true } },
+  service: { select: { id: true, name: true, price: true } }, // Legacy support
+  notes: {
+    include: { author: { select: { name: true, email: true } } },
+    orderBy: { createdAt: "desc" }
+  }
+} satisfies Prisma.AppointmentInclude
+
+/**
+ * A client's appointments in the shop: their own bookings plus bookings without an
+ * account made with their phone number (see lib/clients.ts).
+ */
+async function clientAppointmentsWhere(clientId: string, shopId: string, phone?: string | null): Promise<Prisma.AppointmentWhereInput> {
+  if (phone === undefined) {
+    phone = (await prisma.user.findUnique({ where: { id: clientId }, select: { phone: true } }))?.phone ?? null
+  }
+  const phoneMatched = await phoneMatchedAppointmentIds(shopId, phone)
+  return phoneMatched.length
+    ? { shopId, OR: [{ customerId: clientId }, { customerId: null, id: { in: phoneMatched } }] }
+    : { shopId, customerId: clientId }
 }
 
 const getClientDetailsSchema = z.object({
@@ -198,36 +250,48 @@ export async function getClientDetails(clientIdRaw: string, shopIdRaw: string) {
     const { clientId, shopId } = validated.data
 
     const { businessType } = await requireAdmin(shopId)
-    const t = getTerminology(businessType as any)
+    const t = getTerminology(businessType)
 
     const client = await prisma.user.findUnique({
       where: { id: clientId },
-      include: {
-        appointmentsAsCustomer: {
-          where: { shopId }, // Always scoped to shopId as per user request
-          include: {
-            staff: { select: { id: true, name: true } },
-            services: { select: { id: true, name: true, price: true } },
-            service: { select: { id: true, name: true, price: true } }, // Legacy support
-            notes: {
-              include: { author: { select: { name: true, email: true } } },
-              orderBy: { createdAt: "desc" }
-            }
-          },
-          orderBy: { startTime: "desc" },
-          take: 5
-        }
-      }
+      select: { id: true, name: true, email: true, phone: true }
     })
-
     if (!client) return { success: false, error: `${t.client} no encontrado` } as const
 
-    return { success: true, data: client } as const
+    const appointmentsWhere = await clientAppointmentsWhere(clientId, shopId, client.phone)
+    const recentAppointments = await prisma.appointment.findMany({
+      where: appointmentsWhere,
+      include: clientAppointmentInclude,
+      orderBy: { startTime: "desc" },
+      take: 5
+    })
+
+    // Stats cover the client's whole history in this shop, not just the first page above.
+    const completedApps = await prisma.appointment.findMany({
+      where: { ...appointmentsWhere, status: "COMPLETED" },
+      select: {
+        priceAtBooking: true,
+        serviceDetails: true,
+        services: { select: { price: true } },
+        service: { select: { price: true } }
+      }
+    })
+    const stats = {
+      completedVisits: completedApps.length,
+      totalSpent: completedApps.reduce((acc, app) => acc + calculateAppointmentPrice(app), 0),
+    }
+
+    return { success: true, data: { ...client, appointmentsAsCustomer: recentAppointments }, stats } as const
   } catch (error) {
     console.error("GET_CLIENT_DETAILS_ERROR:", error)
     return { success: false, error: "Error al obtener detalles del cliente" } as const
   }
 }
+
+/** Client record returned by `getClientDetails` (type-only exports; erased at build time). */
+export type ClientDetails = Extract<Awaited<ReturnType<typeof getClientDetails>>, { success: true }>["data"]
+/** One appointment in a client's history (same shape from `getClientDetails` and `getClientAppointments`). */
+export type ClientAppointment = ClientDetails["appointmentsAsCustomer"][number]
 
 const getClientAppointmentsSchema = z.object({
   clientId: z.string().min(1, "El ID del cliente es obligatorio"),
@@ -247,16 +311,8 @@ export async function getClientAppointments(clientIdRaw: string, shopIdRaw: stri
     const skip = (page - 1) * limit
 
     const appointments = await prisma.appointment.findMany({
-      where: { customerId: clientId, shopId },
-      include: {
-        staff: { select: { id: true, name: true } },
-        services: { select: { id: true, name: true, price: true } },
-        service: { select: { id: true, name: true, price: true } },
-        notes: {
-          include: { author: { select: { name: true, email: true } } },
-          orderBy: { createdAt: "desc" }
-        }
-      },
+      where: await clientAppointmentsWhere(clientId, shopId),
+      include: clientAppointmentInclude,
       orderBy: { startTime: "desc" },
       skip,
       take: limit
@@ -283,55 +339,16 @@ export async function getClients(shopIdRaw: string, pageRaw: number = 1, limitRa
     
     const { shopId, page, limit, q } = validated.data
     const { businessType } = await requireAdmin(shopId)
-    const t = getTerminology(businessType as any)
+    const t = getTerminology(businessType)
     
     const skip = (page - 1) * limit
 
-    const dbUsers = await prisma.user.findMany({
-      where: {
-        AND: [
-          { memberships: { some: { shopId, role: Role.CUSTOMER } } },
-          q ? { OR: [{ name: { contains: q, mode: 'insensitive' } }, { email: { contains: q, mode: 'insensitive' } }, { phone: { contains: q, mode: 'insensitive' } }] } : {}
-        ]
-      },
-      include: {
-        appointmentsAsCustomer: {
-          where: { shopId, status: "COMPLETED" },
-          include: { 
-            services: { select: { price: true } },
-            service: { select: { price: true } }
-          },
-          orderBy: { startTime: "desc" }
-        }
-      },
-      orderBy: { name: "asc" },
-      skip,
-      take: limit
-    }) as any[]
-
-    const clients = dbUsers.map((user: any) => {
-      const completedApps = user.appointmentsAsCustomer || []
-      const totalVisits = completedApps.length
-      
-      const totalSpentValue = completedApps.reduce((acc: number, app: any) => {
-        return acc + calculateAppointmentPrice(app)
-      }, 0)
-
-      const lastVisitDate = completedApps[0]?.startTime
-      return {
-        id: user.id,
-        name: user.name || user.email || `${t.client} sin nombre`,
-        phone: user.phone || "Sin teléfono",
-        visits: totalVisits,
-        totalSpent: new Intl.NumberFormat('es-CR', { style: 'currency', currency: 'CRC' }).format(totalSpentValue).replace("CRC", "₡"),
-        lastVisit: lastVisitDate ? formatLastVisit(new Date(lastVisitDate)) : "Sin visitas"
-      }
-    })
+    const clients = await fetchClientRows(shopId, { q, skip, take: limit, unnamedLabel: `${t.client} sin nombre` })
 
     return { success: true, data: clients } as const
-  } catch (error: any) {
+  } catch (error) {
     console.error("GET_CLIENTS_ERROR:", error)
-    return { success: false, error: error.message || "Error al obtener clientes" } as const
+    return { success: false, error: getErrorMessage(error, "Error al obtener clientes") } as const
   }
 }
 

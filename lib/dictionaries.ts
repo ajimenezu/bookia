@@ -1,4 +1,6 @@
-export type BusinessType = "BARBERIA" | "SALON_BELLEZA" | "SPA" | "CLINICA"
+// Re-exported from Prisma so the dictionary keys always match the database enum.
+export type { BusinessType } from "@prisma/client"
+import type { BusinessType } from "@prisma/client"
 
 export interface Terminology {
   staff: string

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { getAvailableStaffForSlot } from "@/app/schedule/actions"
 import { convertTo12h } from "@/lib/date-utils"
+import type { Terminology } from "@/lib/dictionaries"
 
 interface TimeStepProps {
   selectedDate: Date | undefined
@@ -17,12 +18,14 @@ interface TimeStepProps {
   selectedBarber: string | null
   shopId: string
   selectedServices: string[]
+  /** Appointment being rescheduled; it doesn't block its own staff member. */
+  rescheduleId?: string
   setAssignedAutoStaff: Dispatch<SetStateAction<{ id: string; name: string } | null>>
   setLoadingStaff: Dispatch<SetStateAction<boolean>>
   setBookingError: Dispatch<SetStateAction<string | null>>
   setSelectedDate: Dispatch<SetStateAction<Date | undefined>>
   setAvailableSlots: Dispatch<SetStateAction<string[]>>
-  t: any
+  t: Terminology
 }
 
 export function TimeStep({
@@ -34,6 +37,7 @@ export function TimeStep({
   selectedBarber,
   shopId,
   selectedServices,
+  rescheduleId,
   setAssignedAutoStaff,
   setLoadingStaff,
   setBookingError,
@@ -67,7 +71,7 @@ export function TimeStep({
                   setLoadingStaff(true)
                   try {
                     const dateStr = `${selectedDate!.getFullYear()}-${String(selectedDate!.getMonth() + 1).padStart(2, '0')}-${String(selectedDate!.getDate()).padStart(2, '0')}`
-                    const availableStaff = await getAvailableStaffForSlot(shopId, dateStr, time, selectedServices)
+                    const availableStaff = await getAvailableStaffForSlot(shopId, dateStr, time, selectedServices, rescheduleId)
                     if (availableStaff.length > 0) {
                       const randomStaff = availableStaff[Math.floor(Math.random() * availableStaff.length)]
                       setAssignedAutoStaff(randomStaff)

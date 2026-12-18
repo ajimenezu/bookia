@@ -14,7 +14,8 @@ import { ServiceCard } from "@/components/admin/service-card"
 import { createService, updateService, deleteService } from "@/app/[slug]/admin/servicios/actions"
 import { toast } from "sonner"
 import { BusinessType, getTerminology } from "@/lib/dictionaries"
-import { getBusinessIcon } from "@/lib/business-icons"
+import { BusinessTypeIcon } from "@/components/icons/business-type-icon"
+import { formatPrice } from "@/lib/format"
 
 interface ServiceFormProps {
   slug: string
@@ -57,6 +58,10 @@ export function ServiceForm({ slug, shopId, businessType = "BARBERIA", staffList
   )
 
   const [openCategories, setOpenCategories] = useState(false)
+  // Errors for the category / staff pickers show only once the user has interacted
+  // with them, or has filled in the rest of the form (so the disabled button is explained).
+  const [categoryTouched, setCategoryTouched] = useState(false)
+  const [staffTouched, setStaffTouched] = useState(false)
   const [categorySearch, setCategorySearch] = useState("")
   const [selectedCategory, setSelectedCategory] = useState<string | null>(
     initialData?.categories?.[0]?.name || null
@@ -78,6 +83,9 @@ export function ServiceForm({ slug, shopId, businessType = "BARBERIA", staffList
 
   const isEditing = !!initialData
 
+  const basicsFilled = previewData.name.trim() !== "" && previewData.price !== "" && (previewData.hours !== "" || previewData.minutes !== "")
+  const showCategoryError = !selectedCategory && (categoryTouched || basicsFilled)
+  const showStaffError = selectedStaffIds.length === 0 && (staffTouched || basicsFilled)
   const isValid = previewData.name.trim() !== "" && previewData.price !== "" && (previewData.hours !== "" || previewData.minutes !== "") && selectedStaffIds.length > 0 && selectedCategory !== null
   
   const hasChanges = isEditing 
@@ -92,8 +100,6 @@ export function ServiceForm({ slug, shopId, businessType = "BARBERIA", staffList
     : isValid
 
   // Selection of icon based on business type for the preview header
-  const ServiceIcon = getBusinessIcon(businessType)
-
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setLoading(true)
@@ -264,7 +270,7 @@ export function ServiceForm({ slug, shopId, businessType = "BARBERIA", staffList
             Cada {t.service.toLowerCase()} debe pertenecer a una sola categoría general. {getCategoryExamples()}
           </p>
           
-          <Popover open={openCategories} onOpenChange={setOpenCategories}>
+          <Popover open={openCategories} onOpenChange={(open) => { setOpenCategories(open); if (!open) setCategoryTouched(true) }}>
             <PopoverTrigger asChild>
               <Button
                 type="button"
@@ -327,7 +333,7 @@ export function ServiceForm({ slug, shopId, businessType = "BARBERIA", staffList
                           setOpenCategories(false)
                         }}
                       >
-                        <Plus className="inline mr-2 h-4 w-4" /> Crear "{categorySearch.trim()}"
+                        <Plus className="inline mr-2 h-4 w-4" /> Crear “{categorySearch.trim()}”
                       </button>
                     ) : (
                       "Sin resultados."
@@ -361,7 +367,7 @@ export function ServiceForm({ slug, shopId, businessType = "BARBERIA", staffList
                          }}
                          className="text-primary font-medium"
                        >
-                         <Plus className="mr-2 h-4 w-4" /> Crear "{categorySearch.trim()}"
+                         <Plus className="mr-2 h-4 w-4" /> Crear “{categorySearch.trim()}”
                        </CommandItem>
                     )}
                   </CommandGroup>
@@ -371,7 +377,7 @@ export function ServiceForm({ slug, shopId, businessType = "BARBERIA", staffList
           </Popover>
         </div>
         <p className="text-xs text-destructive font-medium min-h-[20px] -mt-1">
-          {!selectedCategory ? "Debes seleccionar una categoría." : ""}
+          {showCategoryError ? "Debes seleccionar una categoría." : ""}
         </p>
 
         <div className="grid gap-3">
@@ -386,6 +392,7 @@ export function ServiceForm({ slug, shopId, businessType = "BARBERIA", staffList
                   key={staff.id}
                   type="button"
                   onClick={() => {
+                    setStaffTouched(true)
                     if (isSelected) {
                       setSelectedStaffIds(selectedStaffIds.filter(id => id !== staff.id))
                     } else {
@@ -405,7 +412,7 @@ export function ServiceForm({ slug, shopId, businessType = "BARBERIA", staffList
             })}
           </div>
           <p className="text-xs text-destructive mt-1 font-medium min-h-[20px]">
-            {selectedStaffIds.length === 0 ? `Debes seleccionar al menos un ${t.staff.toLowerCase()}.` : ""}
+            {showStaffError ? `Debes seleccionar al menos un ${t.staff.toLowerCase()}.` : ""}
           </p>
         </div>
 
@@ -455,7 +462,7 @@ export function ServiceForm({ slug, shopId, businessType = "BARBERIA", staffList
         </div>
         <div className="relative flex justify-center">
           <span className="bg-background px-4 text-[10px] font-bold uppercase tracking-[0.25em] text-muted-foreground/70 flex items-center gap-2">
-            <ServiceIcon className="h-3.5 w-3.5 text-primary" /> Vista Previa
+            <BusinessTypeIcon businessType={businessType} className="h-3.5 w-3.5 text-primary" /> Vista Previa
           </span>
         </div>
         <div className="mt-10 px-1">
@@ -464,7 +471,7 @@ export function ServiceForm({ slug, shopId, businessType = "BARBERIA", staffList
             businessType={businessType}
             name={previewData.name} 
             description={previewData.description}
-            price={previewData.price ? `₡${Number(previewData.price).toLocaleString("es-CR")}` : "₡0"} 
+            price={formatPrice(Number(previewData.price) || 0)} 
             duration={((Number(previewData.hours) * 60) + Number(previewData.minutes)).toString()} 
           />
         </div>

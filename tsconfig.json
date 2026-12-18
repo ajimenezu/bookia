@@ -17,6 +17,10 @@
     "isolatedModules": true,
     "jsx": "react-jsx",
     "incremental": true,
+    "types": [
+      "node",
+      "google.maps"
+    ],
     "plugins": [
       {
         "name": "next"

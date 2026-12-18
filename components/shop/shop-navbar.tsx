@@ -21,9 +21,9 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { signOut } from "@/app/auth/actions"
 import { BusinessType, getTerminology } from "@/lib/dictionaries"
-import { getBusinessIcon } from "@/lib/business-icons"
 import { cn } from "@/lib/utils"
 import { ReportBugModal } from "@/components/admin/report-bug-modal"
+import { BusinessTypeIcon } from "@/components/icons/business-type-icon"
 
 interface ShopNavbarProps {
   shop: {
@@ -44,7 +44,6 @@ interface ShopNavbarProps {
 export function ShopNavbar({ shop, user, role, showScheduleButton = true }: ShopNavbarProps) {
   const [isPending, startTransition] = useTransition()
   const t = getTerminology(shop.businessType)
-  const BusinessIcon = getBusinessIcon(shop.businessType)
   return (
     <header className="sticky top-0 z-50 border-b border-border bg-card/80 backdrop-blur-lg">
       <div className="mx-auto flex min-h-[4rem] py-2 max-w-5xl items-center justify-between px-4 sm:px-6 gap-3 sm:gap-4">
@@ -59,7 +58,7 @@ export function ShopNavbar({ shop, user, role, showScheduleButton = true }: Shop
             />
           ) : (
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20">
-              <BusinessIcon className="h-5 w-5" />
+              <BusinessTypeIcon businessType={shop.businessType} className="h-5 w-5" />
             </div>
           )}
           <span className="text-sm sm:text-lg md:text-xl font-black text-foreground tracking-tight line-clamp-2 leading-tight">

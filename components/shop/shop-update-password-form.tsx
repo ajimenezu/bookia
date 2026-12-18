@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { updatePasswordForShop } from "@/app/[slug]/update-password/actions"
 import { BusinessType } from "@/lib/dictionaries"
-import { getBusinessIcon } from "@/lib/business-icons"
+import { BusinessTypeIcon } from "@/components/icons/business-type-icon"
 
 interface ShopUpdatePasswordFormProps {
   slug: string
@@ -19,7 +19,6 @@ interface ShopUpdatePasswordFormProps {
 }
 
 export function ShopUpdatePasswordForm({ slug, shopName, businessType, logoUrl }: ShopUpdatePasswordFormProps) {
-  const BusinessIcon = getBusinessIcon(businessType)
   const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -61,7 +60,7 @@ export function ShopUpdatePasswordForm({ slug, shopName, businessType, logoUrl }
               // eslint-disable-next-line @next/next/no-img-element
               <img src={logoUrl} alt={shopName} className="h-full w-full rounded-2xl object-cover" />
             ) : (
-              <BusinessIcon className="h-8 w-8" />
+              <BusinessTypeIcon businessType={businessType} className="h-8 w-8" />
             )}
           </div>
           <h1 className="mt-6 text-3xl font-extrabold tracking-tight text-foreground">{shopName}</h1>
@@ -85,7 +84,8 @@ export function ShopUpdatePasswordForm({ slug, shopName, businessType, logoUrl }
                     id="password"
                     name="password"
                     type={showPassword ? "text" : "password"}
-                    placeholder="••••••••"
+                    placeholder="Nueva contraseña"
+                    autoComplete="new-password"
                     required
                     disabled={loading}
                     value={passwords.password}
@@ -110,7 +110,8 @@ export function ShopUpdatePasswordForm({ slug, shopName, businessType, logoUrl }
                     id="confirmPassword"
                     name="confirmPassword"
                     type={showConfirmPassword ? "text" : "password"}
-                    placeholder="••••••••"
+                    placeholder="Repite la contraseña"
+                    autoComplete="new-password"
                     required
                     disabled={loading}
                     value={passwords.confirm}

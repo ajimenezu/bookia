@@ -3,6 +3,7 @@ import { getTerminology, BusinessType } from "@/lib/dictionaries"
 import { getShopUrl } from "@/lib/domain"
 import { sendBookingConfirmation } from "./send-booking-confirmation"
 import { sendBookingNotificationStaff } from "./send-booking-notification-staff"
+import { calculateAppointmentPrice } from "@/lib/appointment-pricing"
 
 export async function triggerAppointmentNotifications(
   appointmentId: string,
@@ -54,7 +55,8 @@ export async function triggerAppointmentNotifications(
       endTime: appointment.endTime,
       services,
       staffName: appointment.staff?.name || null,
-      totalPrice: appointment.priceAtBooking,
+      // priceAtBooking can be null on legacy rows — resolve via snapshot/relations instead.
+      totalPrice: calculateAppointmentPrice(appointment),
     }
 
     // 4. Send Confirmation to Customer
@@ -99,7 +101,7 @@ export async function triggerAppointmentNotifications(
   }
 }
 
-async function sendBookingConfirmationSafe(args: any) {
+async function sendBookingConfirmationSafe(args: Parameters<typeof sendBookingConfirmation>[0]) {
   try {
     await sendBookingConfirmation(args)
   } catch (err) {
@@ -107,7 +109,7 @@ async function sendBookingConfirmationSafe(args: any) {
   }
 }
 
-async function sendBookingNotificationStaffSafe(args: any) {
+async function sendBookingNotificationStaffSafe(args: Parameters<typeof sendBookingNotificationStaff>[0]) {
   try {
     await sendBookingNotificationStaff(args)
   } catch (err) {

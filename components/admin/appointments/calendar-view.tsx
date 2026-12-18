@@ -9,18 +9,26 @@ import { formatTime } from "@/lib/date-utils"
 import { AppointmentActions } from "./appointment-actions"
 import { AppointmentDetailSheet } from "./appointment-detail-sheet"
 import { BusinessType, getTerminology } from "@/lib/dictionaries"
+import type { AppointmentWithDetails } from "@/lib/appointments"
+import type { WeekDate } from "@/lib/date-utils"
+import type { DayClosure } from "@/lib/closures"
 
 interface CalendarViewProps {
-  dates: any[]
-  appointments: any[]
+  dates: WeekDate[]
+  appointments: AppointmentWithDetails[]
   shopId: string
   businessType: BusinessType
   services: { id: string; name: string; price: number; duration: number }[]
   staff: { id: string; name: string }[]
-  shopSchedules?: { dayOfWeek: number; isOpen: boolean }[]
+  /** Closed days of this week, keyed by `YYYY-MM-DD`. */
+  closures?: Record<string, DayClosure>
 }
 
-export function CalendarView({ dates, appointments, shopId, businessType, services, staff, shopSchedules }: CalendarViewProps) {
+function closureText(closure: DayClosure) {
+  return closure.kind === "SHOP" ? "Día cerrado en horario general" : closure.detail
+}
+
+export function CalendarView({ dates, appointments, shopId, businessType, services, staff, closures = {} }: CalendarViewProps) {
   const t = getTerminology(businessType)
   const [selectedAppointmentId, setSelectedAppointmentId] = useState<string | null>(null)
   const [isSheetOpen, setIsSheetOpen] = useState(false)
@@ -36,10 +44,12 @@ export function CalendarView({ dates, appointments, shopId, businessType, servic
   )
   const [selectedDay, setSelectedDay] = useState(todayIndex)
 
-  // Sync selected day when dates change
-  useEffect(() => {
+  // Reset the selected day when the week (and so today's index) changes
+  const [prevTodayIndex, setPrevTodayIndex] = useState(todayIndex)
+  if (prevTodayIndex !== todayIndex) {
+    setPrevTodayIndex(todayIndex)
     setSelectedDay(todayIndex)
-  }, [todayIndex])
+  }
 
   // Listen for the Hoy button click to reset day locally without server request
   useEffect(() => {
@@ -48,7 +58,7 @@ export function CalendarView({ dates, appointments, shopId, businessType, servic
     return () => window.removeEventListener("reset-calendar-today", handleReset)
   }, [todayIndex])
 
-  const handleCardClick = (apt: any) => {
+  const handleCardClick = (apt: AppointmentWithDetails) => {
     setSelectedAppointmentId(apt.id)
     setIsSheetOpen(true)
   }
@@ -59,7 +69,7 @@ export function CalendarView({ dates, appointments, shopId, businessType, servic
       d
         ? appointments.filter(
           (a) =>
-            new Date(a.startTime).toISOString().split('T')[0] === d.fullDate.toISOString().split('T')[0]
+            new Date(a.startTime).toISOString().slice(0, 10) === d.dateStr
         )
         : [],
     [d, appointments]
@@ -82,7 +92,7 @@ export function CalendarView({ dates, appointments, shopId, businessType, servic
         <div className="grid min-w-[840px] grid-cols-7">
           {/* Day headers */}
           {dates.map((d, i) => {
-            const isClosed = shopSchedules?.some(s => s.dayOfWeek === d.fullDate.getDay() && !s.isOpen)
+            const isClosed = !!closures[d.dateStr]
             return (
               <div
                 key={d.label}
@@ -90,7 +100,7 @@ export function CalendarView({ dates, appointments, shopId, businessType, servic
                   "border-b border-border px-3 py-3 text-center",
                   i < 6 && "border-r border-border",
                   d.isToday && "bg-primary/5",
-                  isClosed && "bg-muted/10"
+                  isClosed && "bg-muted/60"
                 )}
               >
                 <div className="flex items-center justify-center gap-1">
@@ -115,9 +125,10 @@ export function CalendarView({ dates, appointments, shopId, businessType, servic
           {/* Day columns */}
           {dates.map((d, dayIndex) => {
             const dayAppts = appointments.filter((a) =>
-              new Date(a.startTime).toISOString().split('T')[0] === d.fullDate.toISOString().split('T')[0]
+              new Date(a.startTime).toISOString().slice(0, 10) === d.dateStr
             )
-            const isClosed = shopSchedules?.some(s => s.dayOfWeek === d.fullDate.getDay() && !s.isOpen)
+            const closure = closures[d.dateStr]
+            const isClosed = !!closure
             return (
               <div
                 key={d.label + "-col"}
@@ -125,17 +136,18 @@ export function CalendarView({ dates, appointments, shopId, businessType, servic
                   "h-[650px] overflow-y-auto p-2 scrollbar-hide hover:scrollbar-default transition-all",
                   dayIndex < 6 && "border-r border-border",
                   d.isToday && "bg-primary/5",
-                  isClosed && "bg-muted/5"
+                  isClosed && "bg-muted/60"
                 )}
               >
+                {closure && (
+                  <div className={cn("text-center px-1", dayAppts.length === 0 ? "py-8" : "pb-2")}>
+                    <span className="inline-block rounded-md bg-background/60 px-2 py-1 text-[11px] font-medium text-muted-foreground">
+                      {closure.kind === "SHOP" ? "Día cerrado" : closure.detail}
+                    </span>
+                  </div>
+                )}
                 {dayAppts.length === 0 ? (
-                  isClosed ? (
-                    <div className="py-8 text-center px-2">
-                      <span className="inline-block rounded-md bg-muted/50 px-2 py-1 text-[11px] font-medium text-muted-foreground">
-                        Día cerrado
-                      </span>
-                    </div>
-                  ) : (
+                  isClosed ? null : (
                     <p className="py-4 text-center text-xs text-muted-foreground text-pretty">Sin {t.appointmentPlural.toLowerCase()}</p>
                   )
                 ) : (
@@ -150,7 +162,7 @@ export function CalendarView({ dates, appointments, shopId, businessType, servic
                           {formatTime(apt.startTime)}
                         </p>
                         <p className="mt-1 text-xs font-semibold text-card-foreground line-clamp-1">{apt.customer?.name || apt.customerName || t.client}</p>
-                        <p className="text-[10px] text-muted-foreground line-clamp-1">{apt.services?.length > 0 ? apt.services.map((s: any) => s.name).join(', ') : apt.service?.name}</p>
+                        <p className="text-[10px] text-muted-foreground line-clamp-1">{apt.services?.length > 0 ? apt.services.map((s) => s.name).join(', ') : apt.service?.name}</p>
                         <div className="mt-2 block w-full" onClick={(e) => e.stopPropagation()}>
                           <AppointmentActions 
                             appointmentId={apt.id} 
@@ -187,7 +199,7 @@ export function CalendarView({ dates, appointments, shopId, businessType, servic
 
             <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar py-1 px-1">
               {dates.map((day, i) => {
-                const isDayClosed = shopSchedules?.some(s => s.dayOfWeek === day.fullDate.getDay() && !s.isOpen)
+                const isDayClosed = !!closures[day.dateStr]
                 return (
                   <button
                     key={day.label}
@@ -224,7 +236,8 @@ export function CalendarView({ dates, appointments, shopId, businessType, servic
 
         {/* Selected day content */}
         {(() => {
-          const isMobileDayClosed = shopSchedules?.some(s => s.dayOfWeek === d?.fullDate.getDay() && !s.isOpen)
+          const mobileClosure = d ? closures[d.dateStr] : undefined
+          const isMobileDayClosed = !!mobileClosure
           return (
             <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
               {/* Day header */}
@@ -256,8 +269,8 @@ export function CalendarView({ dates, appointments, shopId, businessType, servic
                       )}
                     </div>
                     <p className="text-xs font-medium text-muted-foreground">
-                      {isMobileDayClosed
-                        ? "Día cerrado en horario general"
+                      {mobileClosure
+                        ? closureText(mobileClosure)
                         : dayAppts.length === 0
                           ? `Sin ${t.appointmentPlural.toLowerCase()} para hoy`
                           : `${dayAppts.length} ${dayAppts.length > 1 ? t.appointmentPlural.toLowerCase() : t.appointment.toLowerCase()} programada${dayAppts.length > 1 ? "s" : ""}`}
@@ -268,14 +281,16 @@ export function CalendarView({ dates, appointments, shopId, businessType, servic
 
               {/* Appointments list */}
               {dayAppts.length === 0 ? (
-                isMobileDayClosed ? (
+                mobileClosure ? (
                   <div className="py-16 text-center px-6">
                     <div className="mx-auto h-16 w-16 mb-4 rounded-full bg-muted/20 flex items-center justify-center">
                       <Clock className="h-8 w-8 text-muted-foreground/50" />
                     </div>
-                    <p className="text-foreground font-bold text-base">Día cerrado en horario general</p>
+                    <p className="text-foreground font-bold text-base">{closureText(mobileClosure)}</p>
                     <p className="text-xs text-muted-foreground mt-1 max-w-xs mx-auto">
-                      Este día está marcado como no laborable en la configuración del negocio.
+                      {mobileClosure.kind === "SHOP"
+                        ? "Este día está marcado como no laborable en la configuración del negocio."
+                        : "No hay profesionales disponibles este día."}
                     </p>
                   </div>
                 ) : (
@@ -307,7 +322,7 @@ export function CalendarView({ dates, appointments, shopId, businessType, servic
                     <p className="font-bold text-sm text-card-foreground truncate leading-tight">
                       {apt.customer?.name || apt.customerName || t.client}
                     </p>
-                    <p className="text-[11px] text-muted-foreground truncate mt-1">{apt.services?.length > 0 ? apt.services.map((s: any) => s.name).join(', ') : apt.service?.name}</p>
+                    <p className="text-[11px] text-muted-foreground truncate mt-1">{apt.services?.length > 0 ? apt.services.map((s) => s.name).join(', ') : apt.service?.name}</p>
                   </div>
                   <div className="flex items-center justify-end shrink-0" onClick={(e) => e.stopPropagation()}>
                     <AppointmentActions 

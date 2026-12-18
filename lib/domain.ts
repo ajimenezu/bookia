@@ -51,9 +51,11 @@ export const RESERVED_PATHS = new Set([
 /**
  * First path segments served by SHARED apex routes that must keep working on a
  * shop subdomain WITHOUT being rewritten onto `/[slug]/...` — e.g. the Supabase
- * OAuth callback (`/auth/callback`), legal pages, and API handlers.
+ * OAuth callback (`/auth/callback`) and API handlers. The legal pages (`/terms`,
+ * `/privacy`) are NOT shared: on a subdomain they render the shop-branded
+ * `app/[slug]/terms|privacy` pages; on the apex, the BookIA-branded ones.
  */
-export const SHARED_SUBDOMAIN_PATHS = new Set(["auth", "api", "terms", "privacy"])
+export const SHARED_SUBDOMAIN_PATHS = new Set(["auth", "api"])
 
 /**
  * Extract the shop subdomain from a Host header.

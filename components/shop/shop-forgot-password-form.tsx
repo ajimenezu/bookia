@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { requestPasswordReset } from "@/app/[slug]/forgot-password/actions"
 import Link from "next/link"
 import { BusinessType } from "@/lib/dictionaries"
-import { getBusinessIcon } from "@/lib/business-icons"
+import { BusinessTypeIcon } from "@/components/icons/business-type-icon"
 
 interface ShopForgotPasswordFormProps {
   slug: string
@@ -19,7 +19,6 @@ interface ShopForgotPasswordFormProps {
 }
 
 export function ShopForgotPasswordForm({ slug, shopName, businessType, logoUrl }: ShopForgotPasswordFormProps) {
-  const BusinessIcon = getBusinessIcon(businessType)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [sent, setSent] = useState(false)
@@ -53,7 +52,7 @@ export function ShopForgotPasswordForm({ slug, shopName, businessType, logoUrl }
               // eslint-disable-next-line @next/next/no-img-element
               <img src={logoUrl} alt={shopName} className="h-full w-full rounded-2xl object-cover" />
             ) : (
-              <BusinessIcon className="h-8 w-8" />
+              <BusinessTypeIcon businessType={businessType} className="h-8 w-8" />
             )}
           </div>
           <h1 className="mt-6 text-3xl font-extrabold tracking-tight text-foreground">{shopName}</h1>

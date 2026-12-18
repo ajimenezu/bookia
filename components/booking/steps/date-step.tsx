@@ -1,6 +1,7 @@
 "use client"
 
-import { Dispatch, SetStateAction } from "react"
+import { Dispatch, SetStateAction, useMemo } from "react"
+import { format } from "date-fns"
 
 import { Calendar } from "@/components/ui/calendar"
 import { Button } from "@/components/ui/button"
@@ -19,6 +20,10 @@ interface DateStepProps {
     closeTime: string
     isOpen: boolean
   }[]
+  /** Full days off per professional (`YYYY-MM-DD`). */
+  staffDaysOff: Record<string, string[]>
+  /** Chosen professional, or "auto" for any of `staff`. */
+  selectedBarber: string | null
   staff: StaffData[]
   setIsServiceStepDone: Dispatch<SetStateAction<boolean>>
   setSelectedBarber: Dispatch<SetStateAction<string | null>>
@@ -30,12 +35,22 @@ export function DateStep({
   selectedDate,
   handleDateSelect,
   shopSchedules,
+  staffDaysOff,
+  selectedBarber,
   staff,
   setIsServiceStepDone,
   setSelectedBarber,
   setSelectedDate,
   setAvailableSlots
 }: DateStepProps) {
+  // A date is off when every professional who could take the booking is off that whole day.
+  const daysOff = useMemo(() => {
+    const ids = selectedBarber && selectedBarber !== "auto" ? [selectedBarber] : staff.map(s => s.id)
+    if (ids.length === 0) return new Set<string>()
+    const [first, ...rest] = ids.map(id => new Set(staffDaysOff[id] ?? []))
+    return new Set([...first].filter(d => rest.every(set => set.has(d))))
+  }, [selectedBarber, staff, staffDaysOff])
+
   return (
     <section className="animate-in fade-in slide-in-from-right-4 duration-500 px-4 sm:px-6">
       <h2 className="mb-6 text-xl font-black text-foreground tracking-tight">¿Cuándo vienes?</h2>
@@ -56,6 +71,8 @@ export function DateStep({
 
             const daySchedule = shopSchedules.find(s => s.dayOfWeek === date.getDay())
             if (daySchedule && !daySchedule.isOpen) return true
+            // `date` is local midnight of the clicked day, so local formatting gives its calendar date.
+            if (daysOff.has(format(date, "yyyy-MM-dd"))) return true
 
             if (isToday) {
               const currentTime = `${new Date().toLocaleString("es-CR", { timeZone: "America/Costa_Rica", hour: '2-digit', minute: '2-digit', hour12: false })}`

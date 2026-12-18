@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma"
+import { getStaffDaysOff } from "@/lib/closures"
 import { BookingFlow } from "@/components/booking/booking-flow"
 import { getAdminUser, getShopRole } from "@/lib/auth-utils"
 import { notFound } from "next/navigation"
@@ -24,15 +25,49 @@ export default async function ShopSchedulePage({ params, searchParams }: PagePro
   const { service, rescheduleId } = await searchParams
   const initialServiceId = typeof service === 'string' ? service : undefined
   const initialRescheduleId = typeof rescheduleId === 'string' ? rescheduleId : undefined
-  const account = await getAdminUser()
 
-  let dbUser = null
-  if (account?.user) {
-    dbUser = await prisma.user.findUnique({
+  // The signed-in user and the shop are independent: load them in parallel
+  // (each is a round trip to Supabase / the database).
+  const loadDbUser = async () => {
+    const account = await getAdminUser()
+    if (!account?.user) return { account, dbUser: null }
+    const dbUser = await prisma.user.findUnique({
       where: { id: account.user.id },
       select: { name: true, phone: true, email: true }
     })
+    return { account, dbUser }
   }
+
+  const [{ account, dbUser }, shop] = await Promise.all([
+    loadDbUser(),
+    prisma.shop.findFirst({
+      where: { slug },
+      include: {
+        services: {
+          where: { isHidden: false },
+          orderBy: { price: "asc" },
+          include: { categories: true }
+        },
+        memberships: {
+          where: { role: { in: ["STAFF", "OWNER"] }, isActive: true },
+          include: {
+            user: {
+              select: {
+                id: true,
+                name: true,
+                staffServices: {
+                  where: { shop: { slug } },
+                  select: { id: true }
+                }
+              }
+            }
+          }
+        },
+        // All schedules, evaluated dynamically on the client
+        schedules: { select: { dayOfWeek: true, closeTime: true, isOpen: true } },
+      }
+    }),
+  ])
 
   const user = dbUser ? {
     name: dbUser.name || account?.user?.email,
@@ -40,50 +75,23 @@ export default async function ShopSchedulePage({ params, searchParams }: PagePro
     email: dbUser.email
   } : null
 
-  const shop = await prisma.shop.findFirst({
-    where: { slug },
-    include: {
-      services: {
-        where: { isHidden: false },
-        orderBy: { price: "asc" },
-        include: { categories: true }
-      },
-      memberships: {
-        where: { role: { in: ["STAFF", "OWNER"] }, isActive: true },
-        include: {
-          user: {
-            select: {
-              id: true,
-              name: true,
-              staffServices: { 
-                where: { shop: { slug } },
-                select: { id: true } 
-              }
-            }
-          }
-        }
-      }
-    }
-  })
-
   if (!shop) {
     notFound()
   }
 
-  // Pre-fetch rescheduling data if needed
-  let rescheduleData = null
-  if (initialRescheduleId) {
-    const existingApp = await prisma.appointment.findUnique({
-      where: { id: initialRescheduleId, shopId: shop.id },
-      include: { services: { select: { id: true } } }
-    })
-    if (existingApp) {
-      rescheduleData = {
-        serviceIds: existingApp.services.map(s => s.id),
-        staffId: existingApp.staffId || null
-      }
-    }
-  }
+  // Staff days off, plus the appointment being rescheduled (if any)
+  const [staffDaysOff, existingApp] = await Promise.all([
+    getStaffDaysOff(shop.id),
+    initialRescheduleId
+      ? prisma.appointment.findUnique({
+          where: { id: initialRescheduleId, shopId: shop.id },
+          include: { services: { select: { id: true } } }
+        })
+      : null,
+  ])
+  const rescheduleData = existingApp
+    ? { serviceIds: existingApp.services.map(s => s.id), staffId: existingApp.staffId || null }
+    : null
 
   const services = shop.services.map(s => ({
     id: s.id,
@@ -100,12 +108,7 @@ export default async function ShopSchedulePage({ params, searchParams }: PagePro
     serviceIds: m.user.staffServices?.map(s => s.id) || [],
   }))
 
-  // Fetch all schedules for this shop to evaluate dynamically on the client
-  const shopSchedules = await prisma.shopSchedule.findMany({
-    where: { shopId: shop.id }
-  })
-
-  const mappedSchedules = shopSchedules.map(s => ({
+  const mappedSchedules = shop.schedules.map(s => ({
     dayOfWeek: s.dayOfWeek,
     closeTime: s.closeTime,
     isOpen: s.isOpen
@@ -144,6 +147,7 @@ export default async function ShopSchedulePage({ params, searchParams }: PagePro
               initialClientEmail={user?.email ?? undefined}
               hideHeader={true}
               shopSchedules={mappedSchedules}
+              staffDaysOff={staffDaysOff}
               initialServiceId={initialServiceId}
               rescheduleId={initialRescheduleId}
               initialSelectedServices={rescheduleData?.serviceIds}

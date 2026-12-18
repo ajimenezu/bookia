@@ -2,10 +2,12 @@
 
 import { useState } from "react"
 import { Badge } from "@/components/ui/badge"
-import { StaffScheduleDialog } from "./staff-schedule-dialog"
+import { StaffScheduleDialog, type ShopDayHours } from "./staff-schedule-dialog"
 import { StaffDetailSheet } from "./staff-detail-sheet"
 import { Role } from "@prisma/client"
 import { cn } from "@/lib/utils"
+import type { BusinessType, Terminology } from "@/lib/dictionaries"
+import type { StaffSchedule, StaffBreak, StaffTimeOff } from "@prisma/client"
 
 interface StaffStats {
   name: string
@@ -24,11 +26,12 @@ interface StaffMemberCardProps {
   currentUserRole: Role
   currentUserId: string
   isSuperAdmin: boolean
-  schedules: any[]
-  timeOff: any[]
+  schedules: (StaffSchedule & { breaks: StaffBreak[] })[]
+  shopSchedules: ShopDayHours[]
+  timeOff: StaffTimeOff[]
   stats: StaffStats
-  terminology: any
-  businessType: string
+  terminology: Terminology
+  businessType: BusinessType
 }
 
 export function StaffMemberCard({
@@ -39,6 +42,7 @@ export function StaffMemberCard({
   currentUserId,
   isSuperAdmin,
   schedules,
+  shopSchedules,
   timeOff,
   stats,
   terminology: t,
@@ -107,6 +111,7 @@ export function StaffMemberCard({
             staffId={staffId}
             staffName={stats.name}
             initialSchedules={schedules}
+            shopSchedules={shopSchedules}
             initialTimeOff={timeOff}
             isOwner={isOwner}
           />

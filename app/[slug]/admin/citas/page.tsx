@@ -13,6 +13,7 @@ import { AddAppointmentSheet } from "@/components/admin/appointments/add-appoint
 import { notFound } from "next/navigation"
 import { getShopBySlug } from "@/lib/shop"
 import prisma from "@/lib/prisma"
+import { getStaffDaysOff } from "@/lib/closures"
 
 interface PageProps {
   params: Promise<{ slug: string }>
@@ -33,7 +34,7 @@ export default async function CitasPage({ params, searchParams }: PageProps) {
   const view = (sp.view as "calendar" | "list") || "calendar"
   const { rangeLabel } = getWeekRange(weekOffset)
 
-  const [services, staffData, clientsData] = await Promise.all([
+  const [services, staffData, clientsData, staffDaysOff] = await Promise.all([
     prisma.service.findMany({ where: { shopId }, orderBy: { price: "asc" }, include: { categories: true } }),
     prisma.shopMember.findMany({
       where: { shopId, role: { in: ["STAFF", "OWNER"] }, isActive: true },
@@ -53,7 +54,8 @@ export default async function CitasPage({ params, searchParams }: PageProps) {
     prisma.shopMember.findMany({
       where: { shopId, role: "CUSTOMER" },
       include: { user: { select: { id: true, name: true, phone: true } } }
-    })
+    }),
+    getStaffDaysOff(shopId)
   ])
 
   const mappedServices = services.map(s => ({ id: s.id, name: s.name, price: s.price, duration: s.duration, description: s.description, categories: s.categories.map(c => c.name) }))
@@ -73,7 +75,7 @@ export default async function CitasPage({ params, searchParams }: PageProps) {
 
   return (
     <div>
-      <AdminStatsContainer shopId={shopId} businessType={businessType as any} />
+      <AdminStatsContainer shopId={shopId} businessType={businessType} />
 
       <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -102,12 +104,13 @@ export default async function CitasPage({ params, searchParams }: PageProps) {
             staff={mappedStaff}
             clients={mappedClients}
             shopSchedules={mappedSchedules}
+            staffDaysOff={staffDaysOff}
           />
         </div>
       </div>
       <WeekNavigation weekOffset={weekOffset} view={view} rangeLabel={rangeLabel} />
       <Suspense key={`${weekOffset}-${view}`} fallback={<AppointmentsSkeleton view={view} />}>
-        <AppointmentsContent shopId={shopId} businessType={businessType as any} weekOffset={weekOffset} view={view} />
+        <AppointmentsContent shopId={shopId} businessType={businessType} weekOffset={weekOffset} view={view} />
       </Suspense>
     </div>
   )

@@ -24,3 +24,16 @@ export function shortenAddress(address: string | null) {
 
   return filtered[0] || address
 }
+
+/**
+ * Extracts a human-readable message from an unknown thrown value.
+ * Use in `catch (e)` blocks instead of typing the error as `any`.
+ */
+export function getErrorMessage(error: unknown, fallback = "Ocurrió un error inesperado"): string {
+  if (error instanceof Error && error.message) return error.message
+  if (typeof error === "string" && error) return error
+  if (error && typeof error === "object" && "message" in error && typeof error.message === "string") {
+    return error.message
+  }
+  return fallback
+}

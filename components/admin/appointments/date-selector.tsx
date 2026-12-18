@@ -74,7 +74,7 @@ export function DateSelector() {
           mode="single"
           selected={displayDate}
           onSelect={handleSelect}
-          initialFocus
+          autoFocus
           locale={es}
           className="rounded-md border-none"
         />

@@ -10,8 +10,8 @@ import { signUpToShop } from "@/app/auth/actions"
 import { createClient } from "@/lib/supabase/client"
 import Link from "next/link"
 import { BusinessType, getTerminology } from "@/lib/dictionaries"
-import { getBusinessIcon } from "@/lib/business-icons"
 import { getPlatformUrl } from "@/lib/domain"
+import { BusinessTypeIcon } from "@/components/icons/business-type-icon"
 
 interface ShopSignUpFormProps {
   slug: string
@@ -22,7 +22,6 @@ interface ShopSignUpFormProps {
 
 export function ShopSignUpForm({ slug, shopName, businessType, logoUrl }: ShopSignUpFormProps) {
   const t = getTerminology(businessType)
-  const BusinessIcon = getBusinessIcon(businessType)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [errorCode, setErrorCode] = useState<string | null>(null)
@@ -83,7 +82,7 @@ export function ShopSignUpForm({ slug, shopName, businessType, logoUrl }: ShopSi
       if (result?.success) {
         setSuccess(true)
       }
-    } catch (err) {
+    } catch {
       setError("Error inesperado al crear la cuenta. Intenta de nuevo.")
       setLoading(false)
     }
@@ -122,7 +121,7 @@ export function ShopSignUpForm({ slug, shopName, businessType, logoUrl }: ShopSi
               // eslint-disable-next-line @next/next/no-img-element
               <img src={logoUrl} alt={shopName} className="h-full w-full rounded-2xl object-cover" />
             ) : (
-              <BusinessIcon className="h-8 w-8" />
+              <BusinessTypeIcon businessType={businessType} className="h-8 w-8" />
             )}
           </div>
           <h1 className="mt-6 text-3xl font-extrabold tracking-tight text-foreground">
@@ -217,7 +216,8 @@ export function ShopSignUpForm({ slug, shopName, businessType, logoUrl }: ShopSi
                     id="password"
                     name="password"
                     type={showPassword ? "text" : "password"}
-                    placeholder="••••••••"
+                    placeholder="Crea una contraseña"
+                    autoComplete="new-password"
                     required
                     disabled={loading}
                     value={passwords.password}
@@ -242,7 +242,8 @@ export function ShopSignUpForm({ slug, shopName, businessType, logoUrl }: ShopSi
                     id="confirmPassword"
                     name="confirmPassword"
                     type={showConfirmPassword ? "text" : "password"}
-                    placeholder="••••••••"
+                    placeholder="Repite la contraseña"
+                    autoComplete="new-password"
                     required
                     disabled={loading}
                     value={passwords.confirm}

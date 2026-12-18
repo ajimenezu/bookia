@@ -78,6 +78,9 @@ export async function handleProxySession(request: NextRequest) {
   if (adminMatch && !user) {
     const url = request.nextUrl.clone();
     url.pathname = subdomain ? "/login" : `/${adminMatch[1]}/login`;
+    // Remember the page the user asked for (as seen in the browser) so login can return there.
+    url.search = "";
+    url.searchParams.set("next", request.nextUrl.pathname + request.nextUrl.search);
     return NextResponse.redirect(url);
   }
 

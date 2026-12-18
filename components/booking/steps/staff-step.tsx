@@ -5,6 +5,7 @@ import { Dispatch, SetStateAction } from "react"
 import { UserCheck } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import type { Terminology } from "@/lib/dictionaries"
 
 interface StaffData {
   id: string
@@ -16,7 +17,7 @@ interface StaffStepProps {
   selectedBarber: string | null
   setSelectedBarber: Dispatch<SetStateAction<string | null>>
   setIsServiceStepDone: Dispatch<SetStateAction<boolean>>
-  t: any
+  t: Terminology
 }
 
 export function StaffStep({

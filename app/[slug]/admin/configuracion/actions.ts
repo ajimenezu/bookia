@@ -4,6 +4,7 @@ import prisma from "@/lib/prisma"
 import { requireAdmin } from "@/lib/auth-utils"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
+import { normalizePhone } from "@/lib/phone"
 
 const shopConfigSchema = z.object({
   name: z.string().min(2),
@@ -22,7 +23,7 @@ const scheduleSchema = z.object({
   isOpen: z.boolean(),
 })
 
-export async function updateShopConfig(shopId: string, data: any) {
+export async function updateShopConfig(shopId: string, data: unknown) {
   const session = await requireAdmin(shopId)
   if (!session.isSuperAdmin && session.role !== "OWNER") {
     throw new Error("Solo los propietarios pueden editar la configuración")
@@ -30,9 +31,23 @@ export async function updateShopConfig(shopId: string, data: any) {
 
   const validated = shopConfigSchema.parse(data)
 
+  // Store the WhatsApp number in E.164 (+50688888888) so wa.me links always work.
+  let whatsappPhone: string | null | undefined = validated.whatsappPhone
+  if (whatsappPhone !== undefined) {
+    const trimmed = whatsappPhone?.trim() ?? ""
+    if (!trimmed) {
+      whatsappPhone = null
+    } else {
+      whatsappPhone = normalizePhone(trimmed)
+      if (!whatsappPhone) {
+        return { success: false, error: "Ingresa un número de WhatsApp válido (8 dígitos o con código de país, ej. +506 8888 8888)" }
+      }
+    }
+  }
+
   await prisma.shop.update({
     where: { id: shopId },
-    data: validated,
+    data: { ...validated, whatsappPhone },
   })
 
   const shop = await prisma.shop.findUnique({ where: { id: shopId }, select: { slug: true } })
@@ -41,10 +56,10 @@ export async function updateShopConfig(shopId: string, data: any) {
     revalidatePath(`/${shop.slug}/admin`)
     revalidatePath(`/admin/configuracion`)
   }
-  return { success: true }
+  return { success: true, whatsappPhone }
 }
 
-export async function updateShopSchedules(shopId: string, schedules: any[], syncOwnerSchedule?: boolean) {
+export async function updateShopSchedules(shopId: string, schedules: unknown, syncOwnerSchedule?: boolean) {
   const session = await requireAdmin(shopId)
   if (!session.isSuperAdmin && session.role !== "OWNER") {
     throw new Error("Solo los propietarios pueden editar el horario")

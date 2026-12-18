@@ -10,6 +10,10 @@ import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
 import { convertTo12h } from "@/lib/date-utils"
+import type { Terminology } from "@/lib/dictionaries"
+import { validateBookingContact, hasBookingContactErrors } from "@/lib/booking-contact"
+
+type TouchedFields = { name: boolean; phone: boolean; email: boolean }
 
 interface ClientData {
   id: string
@@ -34,7 +38,7 @@ interface InfoStepProps {
   shopId: string
   initialClientName?: string
   loadingStaff: boolean
-  t: any
+  t: Terminology
   selectedServicesDetails: ServiceData[]
   formatPrice: (price: number) => string
   formatDuration: (minutes: number) => string
@@ -46,6 +50,8 @@ interface InfoStepProps {
   totalDuration: number
   totalPrice: number
   isAdmin: boolean
+  /** Moving an existing appointment: the submit button says so. */
+  isReschedule?: boolean
   clientType: "registered" | "unregistered"
   setClientType: Dispatch<SetStateAction<"registered" | "unregistered">>
   setSelectedClientId: Dispatch<SetStateAction<string | null>>
@@ -59,8 +65,8 @@ interface InfoStepProps {
   clientPhone: string
   clientEmail: string
   setClientEmail: Dispatch<SetStateAction<string>>
-  touched: { name: boolean; phone: boolean }
-  setTouched: Dispatch<SetStateAction<{ name: boolean; phone: boolean }>>
+  touched: TouchedFields
+  setTouched: Dispatch<SetStateAction<TouchedFields>>
   bookingError: string | null
   handleConfirm: () => void
   setSelectedTime: Dispatch<SetStateAction<string | null>>
@@ -84,6 +90,7 @@ export function InfoStep({
   totalDuration,
   totalPrice,
   isAdmin,
+  isReschedule = false,
   clientType,
   setClientType,
   setSelectedClientId,
@@ -105,6 +112,67 @@ export function InfoStep({
   isPending,
   handleAuthRedirect
 }: InfoStepProps) {
+  // Admin booking for an existing client: name/phone come from the client record.
+  const isExistingClientAdminBooking = isAdmin && clientType === "registered"
+  const contactErrors = validateBookingContact({
+    name: clientName,
+    phone: clientPhone,
+    email: clientEmail,
+    requirePhone: !isExistingClientAdminBooking,
+  })
+  if (isExistingClientAdminBooking) delete contactErrors.phone
+  const canSubmit = isExistingClientAdminBooking
+    ? Boolean(selectedClientId)
+    : !hasBookingContactErrors(contactErrors)
+
+  const nameError = touched.name ? contactErrors.name : undefined
+  const phoneError = touched.phone ? contactErrors.phone : undefined
+  const emailError = touched.email ? contactErrors.email : undefined
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    setTouched({ name: true, phone: true, email: true })
+    if (!canSubmit || isPending) return
+    handleConfirm()
+  }
+
+  const contactFields = (idPrefix: string) => (
+    <>
+      <div className="space-y-1">
+        <Label htmlFor={`${idPrefix}name-${shopId}`} className={nameError ? "text-sm text-destructive" : "text-sm text-foreground"}>Nombre completo *</Label>
+        <Input
+          id={`${idPrefix}name-${shopId}`}
+          name="name"
+          autoComplete="name"
+          placeholder="Ej: Juan Pérez"
+          value={clientName}
+          onChange={(e) => setClientName(e.target.value)}
+          onBlur={() => setTouched(prev => ({ ...prev, name: true }))}
+          aria-invalid={Boolean(nameError)}
+          className={nameError ? "bg-card border-destructive focus-visible:ring-destructive" : "bg-card"}
+        />
+        <p className="text-xs text-destructive min-h-[16px]">{nameError ?? ""}</p>
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`${idPrefix}phone-${shopId}`} className={phoneError ? "text-sm text-destructive" : "text-sm text-foreground"}>Teléfono (WhatsApp) *</Label>
+        <Input
+          id={`${idPrefix}phone-${shopId}`}
+          name="phone"
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          placeholder="8888 8888"
+          value={clientPhone}
+          onChange={(e) => setClientPhone(e.target.value)}
+          onBlur={() => setTouched(prev => ({ ...prev, phone: true }))}
+          aria-invalid={Boolean(phoneError)}
+          className={phoneError ? "bg-card border-destructive focus-visible:ring-destructive" : "bg-card"}
+        />
+        <p className="text-xs text-destructive min-h-[16px]">{phoneError ?? ""}</p>
+      </div>
+    </>
+  )
+
   return (
     <section className="animate-in fade-in slide-in-from-right-4 duration-500 px-4 sm:px-6">
       <h2 className="mb-6 text-xl font-black text-foreground tracking-tight">Tus datos</h2>
@@ -179,9 +247,10 @@ export function InfoStep({
             </div>
           </div>
 
-          <div className="grid gap-4">
+          <form className="grid gap-4" noValidate onSubmit={handleSubmit}>
             {isAdmin ? (
-              <Tabs value={clientType} onValueChange={(v: any) => {
+              <Tabs value={clientType} onValueChange={(value) => {
+                const v = value as "registered" | "unregistered";
                 setClientType(v);
                 if (v === 'unregistered') {
                   setSelectedClientId(null);
@@ -206,6 +275,7 @@ export function InfoStep({
                   <div className="max-h-[200px] overflow-y-auto space-y-2 border border-border rounded-xl p-2 bg-card">
                     {clients.filter(c => c.name.toLowerCase().includes(clientSearch.toLowerCase()) || (c.phone && c.phone.includes(clientSearch))).map(client => (
                       <button
+                        type="button"
                         key={client.id}
                         onClick={() => {
                           setSelectedClientId(client.id);
@@ -227,66 +297,12 @@ export function InfoStep({
                   </div>
                 </TabsContent>
                 <TabsContent value="unregistered" className="mt-4 space-y-4">
-                  <div className="space-y-1">
-                    <Label htmlFor={`admin-name-${shopId}`} className={touched.name && !clientName.trim() ? "text-sm text-destructive" : "text-sm text-foreground"}>Nombre completo *</Label>
-                    <Input
-                      id={`admin-name-${shopId}`}
-                      placeholder="Ej: Juan Pérez"
-                      value={clientName}
-                      onChange={(e) => setClientName(e.target.value)}
-                      onBlur={() => setTouched(prev => ({ ...prev, name: true }))}
-                      className={touched.name && !clientName.trim() ? "bg-card border-destructive focus-visible:ring-destructive" : "bg-card"}
-                    />
-                    <p className="text-xs text-destructive min-h-[16px]">
-                      {touched.name && !clientName.trim() ? "El nombre es requerido" : ""}
-                    </p>
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor={`admin-phone-${shopId}`} className={touched.phone && !clientPhone.trim() ? "text-sm text-destructive" : "text-sm text-foreground"}>Teléfono (WhatsApp) *</Label>
-                    <Input
-                      id={`admin-phone-${shopId}`}
-                      placeholder="+506 8888 8888"
-                      value={clientPhone}
-                      onChange={(e) => setClientPhone(e.target.value)}
-                      onBlur={() => setTouched(prev => ({ ...prev, phone: true }))}
-                      className={touched.phone && !clientPhone.trim() ? "bg-card border-destructive focus-visible:ring-destructive" : "bg-card"}
-                    />
-                    <p className="text-xs text-destructive min-h-[16px]">
-                      {touched.phone && !clientPhone.trim() ? "El teléfono es requerido" : ""}
-                    </p>
-                  </div>
+                  {contactFields("admin-")}
                 </TabsContent>
               </Tabs>
             ) : (
               <>
-                <div className="space-y-1">
-                  <Label htmlFor={`name-${shopId}`} className={touched.name && !clientName.trim() ? "text-sm text-destructive" : "text-sm text-foreground"}>Nombre completo *</Label>
-                  <Input
-                    id={`name-${shopId}`}
-                    placeholder="Ej: Juan Pérez"
-                    value={clientName}
-                    onChange={(e) => setClientName(e.target.value)}
-                    onBlur={() => setTouched(prev => ({ ...prev, name: true }))}
-                    className={touched.name && !clientName.trim() ? "bg-card border-destructive focus-visible:ring-destructive" : "bg-card"}
-                  />
-                  <p className="text-xs text-destructive min-h-[16px]">
-                    {touched.name && !clientName.trim() ? "El nombre es requerido" : ""}
-                  </p>
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor={`phone-${shopId}`} className={touched.phone && !clientPhone.trim() ? "text-sm text-destructive" : "text-sm text-foreground"}>Teléfono (WhatsApp){!isAdmin && " *"}</Label>
-                  <Input
-                    id={`phone-${shopId}`}
-                    placeholder="+506 8888 8888"
-                    value={clientPhone}
-                    onChange={(e) => setClientPhone(e.target.value)}
-                    onBlur={() => setTouched(prev => ({ ...prev, phone: true }))}
-                    className={touched.phone && !clientPhone.trim() && !isAdmin ? "bg-card border-destructive focus-visible:ring-destructive" : "bg-card"}
-                  />
-                  <p className="text-xs text-destructive min-h-[16px]">
-                    {touched.phone && !clientPhone.trim() && !isAdmin ? "El teléfono es requerido" : ""}
-                  </p>
-                </div>
+                {contactFields("")}
               </>
             )}
 
@@ -297,15 +313,23 @@ export function InfoStep({
                 </Label>
                 <Input
                   id={`email-${shopId}`}
+                  name="email"
                   type="email"
+                  autoComplete="email"
                   placeholder="tu@email.com"
                   value={clientEmail}
                   onChange={(e) => setClientEmail(e.target.value)}
-                  className="bg-card"
+                  onBlur={() => setTouched(prev => ({ ...prev, email: true }))}
+                  aria-invalid={Boolean(emailError)}
+                  className={emailError ? "bg-card border-destructive focus-visible:ring-destructive" : "bg-card"}
                 />
-                <p className="text-xs text-muted-foreground">
-                  Te enviaremos la confirmación de tu {t.appointment.toLowerCase()} por correo.
-                </p>
+                {emailError ? (
+                  <p className="text-xs text-destructive">{emailError}</p>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Te enviaremos la confirmación de tu {t.appointment.toLowerCase()} por correo.
+                  </p>
+                )}
               </div>
             )}
 
@@ -327,23 +351,23 @@ export function InfoStep({
             )}
 
             <Button
+              type="submit"
               className="mt-4 h-14 w-full rounded-2xl text-base font-black uppercase tracking-widest shadow-lg shadow-primary/20 active:scale-[0.98] transition-all"
-              onClick={() => {
-                setTouched({ name: true, phone: true })
-                handleConfirm()
-              }}
-              disabled={(isAdmin && clientType === 'registered' && !selectedClientId) || !clientName || (!isAdmin && !clientPhone) || (isAdmin && clientType === 'unregistered' && !clientPhone) || isPending}
+              disabled={!canSubmit || isPending}
             >
               {isPending ? (
                 <>
                   <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                  {t.bookingVerb}...
+                  {isReschedule ? "Reagendando" : t.bookingVerb}...
                 </>
+              ) : isReschedule ? (
+                "Confirmar cambio"
               ) : (
                 `Confirmar ${t.appointment}`
               )}
             </Button>
             <Button
+              type="button"
               variant="outline"
               className="w-full h-12 rounded-2xl font-bold uppercase tracking-widest text-xs border-border/60"
               onClick={() => { setSelectedTime(null) }}
@@ -359,6 +383,7 @@ export function InfoStep({
                 </div>
                 <div className="flex gap-2">
                   <Button
+                    type="button"
                     variant="secondary"
                     className="flex-1 h-10 rounded-lg text-xs gap-2 bg-background hover:bg-background/80"
                     onClick={() => handleAuthRedirect('login')}
@@ -367,6 +392,7 @@ export function InfoStep({
                     Iniciar sesión
                   </Button>
                   <Button
+                    type="button"
                     variant="secondary"
                     className="flex-1 h-10 rounded-lg text-xs gap-2 bg-background hover:bg-background/80"
                     onClick={() => handleAuthRedirect('register')}
@@ -377,7 +403,7 @@ export function InfoStep({
                 </div>
               </div>
             )}
-          </div>
+          </form>
         </>
       )}
     </section>

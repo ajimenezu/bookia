@@ -5,15 +5,16 @@ import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
 import prisma from "@/lib/prisma"
 import { getShopUrl } from "@/lib/domain"
+import { getRedirectPath } from "@/lib/auth-utils"
 import { z } from "zod"
 
 const signInSchema = z.object({
-  email: z.string().email("Email inválido").toLowerCase().trim(),
+  email: z.email("Email inválido").toLowerCase().trim(),
   password: z.string().min(1, "La contraseña es requerida")
 })
 
 const signUpSchema = z.object({
-  email: z.string().email("Email inválido").toLowerCase().trim(),
+  email: z.email("Email inválido").toLowerCase().trim(),
   password: z.string()
     .min(8, "La contraseña debe tener al menos 8 caracteres")
     .regex(/[A-Z]/, "Debe contener al menos una mayúscula")
@@ -26,41 +27,12 @@ const signUpSchema = z.object({
   path: ["confirmPassword"],
 })
 
-/**
- * Shared redirection logic based on user roles and context
- */
-function getRedirectPath(dbUser: any, currentShopSlug?: string): string {
-  // Root-relative: auth runs on the shop's own subdomain, so the host scopes the shop.
-  if (dbUser.needsPasswordChange) {
-    return "/admin/perfil/cambiar-password"
-  }
-
-  const memberships = dbUser.memberships || []
-
-  // 1. Super Admin → admin view (super-admin bypass in requireAdmin grants access).
-  const isSuperAdmin = memberships.some((m: any) => m.role === "SUPER_ADMIN")
-  if (isSuperAdmin) {
-    return "/admin"
-  }
-
-  // 2. OWNER/STAFF of the current shop → admin; otherwise the shop home.
-  if (currentShopSlug) {
-    const shopMembership = memberships.find((m: any) => m.shop.slug === currentShopSlug)
-    if (shopMembership && (shopMembership.role === "OWNER" || shopMembership.role === "STAFF")) {
-      return "/admin"
-    }
-    return "/"
-  }
-
-  return "/"
-}
-
 export async function signIn(formData: FormData) {
   const supabase = await createClient()
 
   const validated = signInSchema.safeParse(Object.fromEntries(formData.entries()))
   if (!validated.success) {
-    return { success: false, error: validated.error.errors[0].message }
+    return { success: false, error: validated.error.issues[0].message }
   }
 
   const { email, password } = validated.data
@@ -81,7 +53,7 @@ export async function signIn(formData: FormData) {
 
   let redirectPath = "/"
   if (dbUser) {
-    redirectPath = getRedirectPath(dbUser)
+    redirectPath = await getRedirectPath(dbUser)
     // If it's still "/", and they are Super Admin, try to find ANY shop
     if (redirectPath === "/" && dbUser.memberships.some(m => m.role === "SUPER_ADMIN")) {
       const firstShop = await prisma.shop.findFirst()
@@ -103,7 +75,7 @@ export async function signInToShop(slug: string, formData: FormData) {
 
   const validated = signInSchema.safeParse(Object.fromEntries(formData.entries()))
   if (!validated.success) {
-    return { success: false, error: validated.error.errors[0].message }
+    return { success: false, error: validated.error.issues[0].message }
   }
 
   const { email, password } = validated.data
@@ -132,7 +104,8 @@ export async function signInToShop(slug: string, formData: FormData) {
     include: { memberships: { include: { shop: true } } }
   })
   
-  const redirectPath = getRedirectPath(dbUser, slug)
+  // No Prisma row yet (e.g. Supabase-only account) → shop home instead of crashing.
+  const redirectPath = dbUser ? await getRedirectPath(dbUser, slug) : "/"
 
   revalidatePath("/", "layout")
   return { success: true, redirectPath }
@@ -144,7 +117,7 @@ export async function signUp(formData: FormData) {
 
   const validated = signUpSchema.safeParse(Object.fromEntries(formData.entries()))
   if (!validated.success) {
-    return { success: false, error: validated.error.errors[0].message }
+    return { success: false, error: validated.error.issues[0].message }
   }
 
   const { email, password, name, phone } = validated.data
@@ -189,7 +162,7 @@ export async function signUpToShop(slug: string, formData: FormData) {
 
   const validated = signUpSchema.safeParse(Object.fromEntries(formData.entries()))
   if (!validated.success) {
-    return { success: false, error: validated.error.errors[0].message }
+    return { success: false, error: validated.error.issues[0].message }
   }
 
   const { email, password, name, phone } = validated.data

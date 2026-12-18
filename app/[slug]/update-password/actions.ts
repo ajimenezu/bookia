@@ -19,7 +19,7 @@ const schema = z.object({
 export async function updatePasswordForShop(slug: string, formData: FormData) {
   const validated = schema.safeParse(Object.fromEntries(formData.entries()))
   if (!validated.success) {
-    return { success: false, error: validated.error.errors[0].message }
+    return { success: false, error: validated.error.issues[0].message }
   }
 
   const supabase = await createClient()
@@ -35,7 +35,7 @@ export async function updatePasswordForShop(slug: string, formData: FormData) {
   await prisma.user.update({
     where: { id: user.id },
     data: { needsPasswordChange: false }
-  } as any).catch(() => { /* user row may not exist yet for fresh invites; ignore */ })
+  }).catch(() => { /* user row may not exist yet for fresh invites; ignore */ })
 
   // Route based on membership in this shop
   const dbUser = await prisma.user.findUnique({
@@ -45,7 +45,7 @@ export async function updatePasswordForShop(slug: string, formData: FormData) {
 
   let redirectPath = `/`
   if (dbUser) {
-    const shopMembership = dbUser.memberships.find((m: any) => m.shop.slug === slug)
+    const shopMembership = dbUser.memberships.find(m => m.shop.slug === slug)
     if (shopMembership && (shopMembership.role === "OWNER" || shopMembership.role === "STAFF" || shopMembership.role === "SUPER_ADMIN")) {
       redirectPath = `/admin`
     }

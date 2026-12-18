@@ -11,32 +11,58 @@ import { signInToShop } from "@/app/auth/actions"
 import { GoogleSignInButton } from "@/components/auth/google-signin-button"
 import Link from "next/link"
 import { BusinessType, getTerminology } from "@/lib/dictionaries"
-import { getBusinessIcon } from "@/lib/business-icons"
 import { getPlatformUrl } from "@/lib/domain"
+import { BusinessTypeIcon } from "@/components/icons/business-type-icon"
+import { safeNextPath, resolvePostLoginPath } from "@/lib/safe-redirect"
 
 interface ShopLoginFormProps {
   slug: string
   shopName: string
   businessType: BusinessType
   logoUrl?: string | null
+  /** `?error=` from a failed redirect (e.g. the Google OAuth callback). */
+  initialError?: string | null
+  /** `?next=`: the page to return to after signing in. */
+  next?: string | null
 }
 
-export function ShopLoginForm({ slug, shopName, businessType, logoUrl }: ShopLoginFormProps) {
+export function ShopLoginForm({ slug, shopName, businessType, logoUrl, initialError, next }: ShopLoginFormProps) {
   const t = getTerminology(businessType)
-  const BusinessIcon = getBusinessIcon(businessType)
   const router = useRouter()
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(initialError ?? null)
+  const nextPath = safeNextPath(next)
   const [showPassword, setShowPassword] = useState(false)
+  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({})
 
+  function validateFields(formData: FormData) {
+    const email = String(formData.get("email") ?? "").trim()
+    const password = String(formData.get("password") ?? "")
+    const errors: { email?: string; password?: string } = {}
+    if (!email) errors.email = "Ingresa tu correo"
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.email = "Correo inválido"
+    if (!password) errors.password = "Ingresa tu contraseña"
+    return errors
+  }
+
+  // Clear a field's error as soon as the user fixes it.
+  function handleFieldChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const field = event.target.name as "email" | "password"
+    if (!fieldErrors[field] || !event.target.form) return
+    const errors = validateFields(new FormData(event.target.form))
+    setFieldErrors(prev => ({ ...prev, [field]: errors[field] }))
+  }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setLoading(true)
     setError(null)
 
     const formData = new FormData(event.currentTarget)
-    // Email is already trimmed on the server, but let's be safe
+    const errors = validateFields(formData)
+    setFieldErrors(errors)
+    if (errors.email || errors.password) return
+
+    setLoading(true)
 
     try {
       const result = await signInToShop(slug, formData)
@@ -47,9 +73,9 @@ export function ShopLoginForm({ slug, shopName, businessType, logoUrl }: ShopLog
       }
 
       if (result?.success && result?.redirectPath) {
-        router.push(result.redirectPath)
+        router.push(resolvePostLoginPath(result.redirectPath, nextPath))
       }
-    } catch (err) {
+    } catch {
       setError("Ha ocurrido un error inesperado. Intenta de nuevo.")
       setLoading(false)
     }
@@ -65,7 +91,7 @@ export function ShopLoginForm({ slug, shopName, businessType, logoUrl }: ShopLog
               // eslint-disable-next-line @next/next/no-img-element
               <img src={logoUrl} alt={shopName} className="h-full w-full rounded-2xl object-cover" />
             ) : (
-              <BusinessIcon className="h-8 w-8" />
+              <BusinessTypeIcon businessType={businessType} className="h-8 w-8" />
             )}
           </div>
           <h1 className="mt-6 text-3xl font-extrabold tracking-tight text-foreground">
@@ -77,7 +103,7 @@ export function ShopLoginForm({ slug, shopName, businessType, logoUrl }: ShopLog
         </div>
 
         {/* Login form */}
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <Card className="border-border bg-card/50 backdrop-blur-sm shadow-xl">
             <CardHeader>
               <CardTitle className="text-xl">Iniciar Sesión</CardTitle>
@@ -95,11 +121,18 @@ export function ShopLoginForm({ slug, shopName, businessType, logoUrl }: ShopLog
                     name="email"
                     type="email"
                     placeholder="tu@email.com"
+                    autoComplete="email"
                     required
                     disabled={loading}
-                    className="pl-10 bg-background/50 border-border"
+                    onChange={handleFieldChange}
+                    aria-invalid={Boolean(fieldErrors.email)}
+                    aria-describedby={fieldErrors.email ? "email-error" : undefined}
+                    className={`pl-10 bg-background/50 ${fieldErrors.email ? "border-destructive focus-visible:ring-destructive" : "border-border"}`}
                   />
                 </div>
+                {fieldErrors.email && (
+                  <p id="email-error" className="text-xs text-destructive">{fieldErrors.email}</p>
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="password">Contraseña</Label>
@@ -109,10 +142,14 @@ export function ShopLoginForm({ slug, shopName, businessType, logoUrl }: ShopLog
                     id="password"
                     name="password"
                     type={showPassword ? "text" : "password"}
-                    placeholder="••••••••"
+                    placeholder="Tu contraseña"
+                    autoComplete="current-password"
                     required
                     disabled={loading}
-                    className="pl-10 pr-10 bg-background/50 border-border"
+                    onChange={handleFieldChange}
+                    aria-invalid={Boolean(fieldErrors.password)}
+                    aria-describedby={fieldErrors.password ? "password-error" : undefined}
+                    className={`pl-10 pr-10 bg-background/50 ${fieldErrors.password ? "border-destructive focus-visible:ring-destructive" : "border-border"}`}
                   />
                   <button
                     type="button"
@@ -123,6 +160,9 @@ export function ShopLoginForm({ slug, shopName, businessType, logoUrl }: ShopLog
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
+                {fieldErrors.password && (
+                  <p id="password-error" className="text-xs text-destructive">{fieldErrors.password}</p>
+                )}
               </div>
 
               {error && (
@@ -165,7 +205,7 @@ export function ShopLoginForm({ slug, shopName, businessType, logoUrl }: ShopLog
               </div>
 
               <GoogleSignInButton 
-                redirectTo={`/`}
+                redirectTo={nextPath ?? undefined}
                 onError={setError} 
                 disabled={loading} 
               />

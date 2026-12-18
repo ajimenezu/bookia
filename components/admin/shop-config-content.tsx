@@ -13,7 +13,8 @@ import { Badge } from "@/components/ui/badge"
 import { Loader2, Save, Store, Clock, Phone, MapPin } from "lucide-react"
 import { updateShopConfig, updateShopSchedules } from "@/app/[slug]/admin/configuracion/actions"
 import { toast } from "sonner"
-import { cn } from "@/lib/utils"
+import { cn, getErrorMessage } from "@/lib/utils"
+import { formatPhone } from "@/lib/phone"
 import { TimeSelect } from "@/components/ui/time-select"
 import {
   Select,
@@ -39,7 +40,7 @@ export function ShopConfigContent({ shopId, initialShop, initialSchedules }: Sho
   const defaultShopInfo = {
     name: initialShop.name || "",
     description: initialShop.description || "",
-    whatsappPhone: initialShop.whatsappPhone || "",
+    whatsappPhone: formatPhone(initialShop.whatsappPhone),
     address: initialShop.address || "",
     latitude: initialShop.latitude ?? null,
     longitude: initialShop.longitude ?? null,
@@ -62,16 +63,14 @@ export function ShopConfigContent({ shopId, initialShop, initialSchedules }: Sho
   const markerRef = useRef<google.maps.Marker | null>(null)
   const mapInstanceRef = useRef<google.maps.Map | null>(null)
   const initializedRef = useRef(false)
-  const [mapLoading, setMapLoading] = useState(true)
+  // Without an API key the map is never loaded, so there is nothing to wait for.
+  const [mapLoading, setMapLoading] = useState(!!process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY)
 
   useEffect(() => {
     if (initializedRef.current) return
 
     const apiKey = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY
-    if (!apiKey) {
-      setMapLoading(false)
-      return
-    }
+    if (!apiKey) return
 
     initializedRef.current = true
 
@@ -105,15 +104,15 @@ export function ShopConfigContent({ shopId, initialShop, initialSchedules }: Sho
         mapTypeControl: false,
         streetViewControl: false,
       })
-      mapInstanceRef.current = map as any
+      mapInstanceRef.current = map
 
       const marker = new markerLib.Marker({
-        map: map as any,
+        map,
         position: hasInitialCoords ? defaultCenter : undefined,
         draggable: true,
         animation: google.maps.Animation.DROP,
       })
-      markerRef.current = marker as any
+      markerRef.current = marker
 
       const geocoder = new geocodingLib.Geocoder()
 
@@ -144,7 +143,7 @@ export function ShopConfigContent({ shopId, initialShop, initialSchedules }: Sho
       })
 
       // Update coordinates and reverse geocode on map click
-      map.addListener("click", (e: any) => {
+      map.addListener("click", (e: google.maps.MapMouseEvent) => {
         if (e.latLng) {
           const lat = e.latLng.lat()
           const lng = e.latLng.lng()
@@ -225,9 +224,16 @@ export function ShopConfigContent({ shopId, initialShop, initialSchedules }: Sho
     startTransition(async () => {
       try {
         const result = await updateShopConfig(shopId, shopInfo)
-        if (result.success) toast.success("Información del negocio actualizada")
-      } catch (error: any) {
-        toast.error(error.message || "Error al actualizar")
+        if (result.success) {
+          if (result.whatsappPhone !== undefined) {
+            setShopInfo(prev => ({ ...prev, whatsappPhone: result.whatsappPhone ? formatPhone(result.whatsappPhone) : "" }))
+          }
+          toast.success("Información del negocio actualizada")
+        } else {
+          toast.error(result.error)
+        }
+      } catch (error) {
+        toast.error(getErrorMessage(error, "Error al actualizar"))
       }
     })
   }
@@ -240,13 +246,13 @@ export function ShopConfigContent({ shopId, initialShop, initialSchedules }: Sho
           toast.success(syncOwnerSchedule ? "Horario general y personal actualizado" : "Horario general actualizado")
           router.refresh()
         }
-      } catch (error: any) {
-        toast.error(error.message || "Error al actualizar")
+      } catch (error) {
+        toast.error(getErrorMessage(error, "Error al actualizar"))
       }
     })
   }
 
-  const updateDay = (dayIndex: number, data: any) => {
+  const updateDay = (dayIndex: number, data: Partial<(typeof schedules)[number]>) => {
     setSchedules(prev => prev.map((s, i) => i === dayIndex ? { ...s, ...data } : s))
   }
 
@@ -287,6 +293,9 @@ export function ShopConfigContent({ shopId, initialShop, initialSchedules }: Sho
                   <Phone className="absolute left-3 h-4 w-4 text-muted-foreground pointer-events-none z-10" />
                   <Input 
                     id="phone" 
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
                     value={shopInfo.whatsappPhone} 
                     onChange={e => setShopInfo(prev => ({ ...prev, whatsappPhone: e.target.value }))}
                     style={{ paddingLeft: "2.5rem" }}

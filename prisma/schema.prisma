@@ -3,51 +3,49 @@ generator client {
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DIRECT_URL")
-  directUrl = env("DIRECT_URL")
+  provider = "postgresql"
 }
 
 model Shop {
-  id             String          @id
-  name           String
-  slug           String          @unique
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
-  businessType   BusinessType    @default(BARBERIA)
-  address        String?
-  latitude       Float?
-  longitude      Float?
-  description    String?
-  facebookUrl    String?
-  instagramUrl   String?
-  logoUrl        String?
-  tagline        String?
-  whatsappPhone  String?
-  appointments   Appointment[]
-  services       Service[]
+  id                String            @id
+  name              String
+  slug              String            @unique
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  businessType      BusinessType      @default(BARBERIA)
+  address           String?
+  latitude          Float?
+  longitude         Float?
+  description       String?
+  facebookUrl       String?
+  instagramUrl      String?
+  logoUrl           String?
+  tagline           String?
+  whatsappPhone     String?
+  appointments      Appointment[]
+  services          Service[]
   serviceCategories ServiceCategory[]
-  memberships    ShopMember[]
-  schedules      ShopSchedule[]
-  staffSchedules StaffSchedule[]
-  staffTimeOff   StaffTimeOff[]
+  memberships       ShopMember[]
+  schedules         ShopSchedule[]
+  staffSchedules    StaffSchedule[]
+  staffTimeOff      StaffTimeOff[]
 }
 
 model User {
-  id                     String          @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
-  email                  String          @unique
+  id                     String            @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  email                  String            @unique
   name                   String?
-  createdAt              DateTime        @default(now())
-  updatedAt              DateTime        @updatedAt
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
   phone                  String?
-  needsPasswordChange    Boolean         @default(false)
-  appointmentsAsCustomer Appointment[]   @relation("CustomerAppointments")
-  appointmentsAsStaff    Appointment[]   @relation("StaffAppointments")
+  needsPasswordChange    Boolean           @default(false)
+  appointmentsAsCustomer Appointment[]     @relation("CustomerAppointments")
+  appointmentsAsStaff    Appointment[]     @relation("StaffAppointments")
   memberships            ShopMember[]
-  staffSchedules         StaffSchedule[] @relation("UserSchedules")
-  staffTimeOff           StaffTimeOff[]  @relation("UserTimeOff")
+  staffSchedules         StaffSchedule[]   @relation("UserSchedules")
+  staffTimeOff           StaffTimeOff[]    @relation("UserTimeOff")
   authoredNotes          AppointmentNote[] @relation("NoteAuthor")
-  staffServices          Service[]       @relation("StaffServices")
+  staffServices          Service[]         @relation("StaffServices")
 }
 
 model ShopMember {
@@ -121,19 +119,19 @@ model StaffTimeOff {
 }
 
 model Service {
-  id                String        @id
+  id                String            @id
   name              String
   description       String?
   price             Float
   duration          Int
   shopId            String
-  isHidden          Boolean       @default(false)
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
-  appointments      Appointment[] @relation("LegacyService")
-  shop              Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
-  multiAppointments Appointment[] @relation("AppointmentServices")
-  staffMembers      User[]        @relation("StaffServices")
+  isHidden          Boolean           @default(false)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  appointments      Appointment[]     @relation("LegacyService")
+  shop              Shop              @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  multiAppointments Appointment[]     @relation("AppointmentServices")
+  staffMembers      User[]            @relation("StaffServices")
   categories        ServiceCategory[] @relation("ServiceCategories")
 }
 

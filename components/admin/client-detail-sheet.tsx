@@ -19,18 +19,19 @@ import {
 } from "@/components/ui/sheet"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
-import { getClientDetails, getClientAppointments } from "@/app/[slug]/admin/clientes/actions"
-import { AppointmentStatus } from "@prisma/client"
+import { getClientDetails, getClientAppointments, type ClientDetails, type ClientAppointment } from "@/app/[slug]/admin/clientes/actions"
 import { getTerminology } from "@/lib/dictionaries"
-import { calculateAppointmentPrice } from "@/lib/appointments"
 import { ClientAppointmentCard } from "./client-appointment-card"
+import type { BusinessType } from "@/lib/dictionaries"
+import { formatPrice } from "@/lib/format"
+import { formatPhone } from "@/lib/phone"
 
 interface ClientDetailSheetProps {
   clientId: string | null
   shopId: string
   isOpen: boolean
   onOpenChange: (open: boolean) => void
-  businessType: string
+  businessType: BusinessType
 }
 
 const APPOINTMENTS_PER_PAGE = 5
@@ -43,13 +44,14 @@ export function ClientDetailSheet({
   businessType 
 }: ClientDetailSheetProps) {
   const [loading, setLoading] = useState(false)
-  const [clientData, setClientData] = useState<any>(null)
-  const [appointments, setAppointments] = useState<any[]>([])
+  const [clientData, setClientData] = useState<ClientDetails | null>(null)
+  const [stats, setStats] = useState({ completedVisits: 0, totalSpent: 0 })
+  const [appointments, setAppointments] = useState<ClientAppointment[]>([])
   const [page, setPage] = useState(1)
   const [hasMore, setHasMore] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const observerTarget = useRef<HTMLDivElement>(null)
-  const t = getTerminology(businessType as any)
+  const t = getTerminology(businessType)
 
   // Load initial client info and first 5 appointments
   useEffect(() => {
@@ -60,8 +62,9 @@ export function ClientDetailSheet({
         const result = await getClientDetails(clientId, shopId)
         if (result.success && result.data) {
           setClientData(result.data)
+          setStats(result.stats)
           // The initial data already includes the first 5 appointments
-          const initialApps = (result.data as any).appointmentsAsCustomer || []
+          const initialApps = result.data.appointmentsAsCustomer || []
           setAppointments(initialApps)
           setPage(1)
           setHasMore(initialApps.length === APPOINTMENTS_PER_PAGE)
@@ -90,7 +93,7 @@ export function ClientDetailSheet({
           setAppointments(prev => {
             // Avoid duplicates just in case
             const existingIds = new Set(prev.map(a => a.id))
-            const filteredNew = newApps.filter((a: any) => !existingIds.has(a.id))
+            const filteredNew = newApps.filter(a => !existingIds.has(a.id))
             return [...prev, ...filteredNew]
           })
           setPage(nextPage)
@@ -123,11 +126,7 @@ export function ClientDetailSheet({
   }, [hasMore, loading, loadingMore, loadMoreAppointments])
 
   // Stats calculation
-  const completedVisits = clientData?.appointmentsAsCustomer?.filter((a: any) => a.status === AppointmentStatus.COMPLETED).length || 0
-  const totalSpent = clientData?.appointmentsAsCustomer?.reduce((acc: number, app: any) => {
-    if (app.status !== AppointmentStatus.COMPLETED) return acc
-    return acc + calculateAppointmentPrice(app)
-  }, 0) || 0
+  const { completedVisits, totalSpent } = stats
 
   // Function to refresh a specific appointment's data (e.g. after adding a note)
   const handleAppointmentUpdate = async () => {
@@ -135,7 +134,7 @@ export function ClientDetailSheet({
     // In a more complex app, we might only fetch the single updated appointment
     if (!clientId) return
     try {
-      const allFetchedApps = []
+      const allFetchedApps: ClientAppointment[] = []
       for (let p = 1; p <= page; p++) {
         const result = await getClientAppointments(clientId, shopId, p, APPOINTMENTS_PER_PAGE)
         if (result.success) {
@@ -187,7 +186,7 @@ export function ClientDetailSheet({
                   <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground flex items-center gap-2">
                     <Phone className="h-3 w-3 text-primary" /> Teléfono
                   </p>
-                  <p className="font-bold text-foreground">{clientData.phone || "No registrado"}</p>
+                  <p className="font-bold text-foreground">{clientData.phone ? formatPhone(clientData.phone) : "No registrado"}</p>
                 </div>
               </section>
  
@@ -210,7 +209,7 @@ export function ClientDetailSheet({
                     <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Inversión</p>
                   </div>
                   <p className="text-3xl font-black text-foreground">
-                    ₡{totalSpent.toLocaleString()}
+                    {formatPrice(totalSpent)}
                   </p>
                 </div>
               </section>
@@ -229,7 +228,7 @@ export function ClientDetailSheet({
                 <div className="space-y-4">
                   {appointments.length > 0 ? (
                     <>
-                      {appointments.map((app: any) => (
+                      {appointments.map((app) => (
                         <ClientAppointmentCard 
                           key={app.id} 
                           appointment={app} 

@@ -5,9 +5,10 @@ import { formatTime } from "@/lib/date-utils"
 import { AppointmentActions } from "./appointment-actions"
 import { AppointmentDetailSheet } from "./appointment-detail-sheet"
 import { BusinessType, getTerminology } from "@/lib/dictionaries"
+import type { AppointmentWithDetails } from "@/lib/appointments"
 
 interface ListViewProps {
-  appointments: any[]
+  appointments: AppointmentWithDetails[]
   shopId: string
   businessType: BusinessType
   services: { id: string; name: string; price: number; duration: number }[]
@@ -24,7 +25,7 @@ export function ListView({ appointments, shopId, businessType, services, staff }
     [appointments, selectedAppointmentId]
   )
 
-  const handleItemClick = (apt: any) => {
+  const handleItemClick = (apt: AppointmentWithDetails) => {
     setSelectedAppointmentId(apt.id)
     setIsSheetOpen(true)
   }
@@ -69,7 +70,7 @@ export function ListView({ appointments, shopId, businessType, services, staff }
                       <p className="font-bold text-sm text-card-foreground truncate">{apt.customer?.name || apt.customerName || t.client}</p>
                     </div>
                     <p className="text-[11px] text-muted-foreground truncate mt-1">
-                      {apt.services?.length > 0 ? apt.services.map((s: any) => s.name).join(', ') : apt.service?.name}
+                      {apt.services?.length > 0 ? apt.services.map((s) => s.name).join(', ') : apt.service?.name}
                     </p>
                   </div>
                 </div>

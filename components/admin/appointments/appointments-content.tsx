@@ -3,6 +3,7 @@ import { getWeekRange } from "@/lib/date-utils"
 import { CalendarView } from "./calendar-view"
 import { ListView } from "./list-view"
 import prisma from "@/lib/prisma"
+import { getCalendarClosures } from "@/lib/closures"
 
 import { BusinessType } from "@/lib/dictionaries"
 
@@ -17,7 +18,7 @@ export async function AppointmentsContent({ shopId, businessType, weekOffset, vi
   const { sunday, monday, dates } = getWeekRange(weekOffset)
   
   // Parallel fetch for better performance
-  const [appointments, services, staffData, shopSchedules] = await Promise.all([
+  const [appointments, services, staffData, closures] = await Promise.all([
     getAppointmentsInRange(monday, sunday, shopId, undefined, "CANCELLED"),
     prisma.service.findMany({ 
       where: { shopId }, 
@@ -28,10 +29,7 @@ export async function AppointmentsContent({ shopId, businessType, weekOffset, vi
       where: { shopId, role: { in: ["STAFF", "OWNER"] } },
       include: { user: { select: { id: true, name: true } } }
     }),
-    prisma.shopSchedule.findMany({
-      where: { shopId },
-      select: { dayOfWeek: true, isOpen: true }
-    })
+    getCalendarClosures(shopId, dates[0].dateStr, dates[6].dateStr)
   ])
 
   const mappedServices = services.map(s => ({
@@ -54,7 +52,7 @@ export async function AppointmentsContent({ shopId, businessType, weekOffset, vi
     businessType,
     services: mappedServices,
     staff: mappedStaff,
-    shopSchedules
+    closures
   }
 
   return view === "calendar" ? (

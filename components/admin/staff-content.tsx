@@ -2,25 +2,24 @@ import { getTerminology } from "@/lib/dictionaries"
 import prisma from "@/lib/prisma"
 import { Role, AppointmentStatus } from "@prisma/client"
 import { StaffMemberCard } from "./staff-member-card"
+import type { BusinessType } from "@/lib/dictionaries"
+import type { Prisma } from "@prisma/client"
+import { TIME_OFF_ORDER, TIME_OFF_PAGE_SIZE } from "@/lib/time-off"
 
 interface StaffContentProps {
   shopId: string
   role: string
   currentUserId: string
   isSuperAdmin: boolean
-  businessType: string
+  businessType: BusinessType
 }
 
 export async function StaffContent({ shopId, role, currentUserId, isSuperAdmin, businessType }: StaffContentProps) {
 
-  let whereClause: any = {
+  // Always scoped to one shop (the page passes the subdomain's shop id, also for super admins).
+  const whereClause: Prisma.ShopMemberWhereInput = {
+    shopId,
     role: { in: [Role.OWNER, Role.STAFF] }
-  }
-  
-  if (isSuperAdmin && shopId === "ALL") {
-    // No additional filters needed, keeps just the role filter.
-  } else {
-    whereClause.shopId = shopId
   }
 
   const now = new Date()
@@ -36,6 +35,11 @@ export async function StaffContent({ shopId, role, currentUserId, isSuperAdmin, 
   const weekEnd = new Date(weekStart)
   weekEnd.setDate(weekStart.getDate() + 6)
   weekEnd.setHours(23, 59, 59, 999)
+
+  const shopSchedules = await prisma.shopSchedule.findMany({
+    where: { shopId },
+    select: { dayOfWeek: true, openTime: true, closeTime: true, isOpen: true }
+  })
 
   const rawMembers = await prisma.shopMember.findMany({
     where: whereClause,
@@ -55,8 +59,11 @@ export async function StaffContent({ shopId, role, currentUserId, isSuperAdmin, 
               breaks: true
             }
           },
+          // First page of the history only (+1 to know if there's more); the dialog loads the rest.
           staffTimeOff: {
-            where: { shopId }
+            where: { shopId },
+            orderBy: TIME_OFF_ORDER,
+            take: TIME_OFF_PAGE_SIZE + 1
           }
         }
       }
@@ -68,7 +75,7 @@ export async function StaffContent({ shopId, role, currentUserId, isSuperAdmin, 
 
 
   const isOwner = role === Role.OWNER || isSuperAdmin
-  const t = getTerminology(businessType as any)
+  const t = getTerminology(businessType)
 
   return (
     <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
@@ -109,6 +116,7 @@ export async function StaffContent({ shopId, role, currentUserId, isSuperAdmin, 
             isSuperAdmin={isSuperAdmin}
             businessType={businessType}
             schedules={user.staffSchedules}
+            shopSchedules={shopSchedules}
             timeOff={user.staffTimeOff}
             terminology={t}
             stats={{

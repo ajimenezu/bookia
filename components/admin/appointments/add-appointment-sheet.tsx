@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { useRouter } from "next/navigation"
 import { Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet"
@@ -42,6 +43,8 @@ interface AddAppointmentSheetProps {
     closeTime: string
     isOpen: boolean
   }[]
+  /** Full days off per professional (`YYYY-MM-DD`), from `getStaffDaysOff`. */
+  staffDaysOff?: Record<string, string[]>
 }
 
 export function AddAppointmentSheet({
@@ -53,9 +56,11 @@ export function AddAppointmentSheet({
   services,
   staff,
   clients,
-  shopSchedules = []
+  shopSchedules = [],
+  staffDaysOff = {}
 }: AddAppointmentSheetProps) {
   const [isOpen, setIsOpen] = useState(false)
+  const router = useRouter()
 
   return (
     <Sheet open={isOpen} onOpenChange={setIsOpen}>
@@ -88,6 +93,11 @@ export function AddAppointmentSheet({
               isAdmin={true}
               hideHeader={true}
               shopSchedules={shopSchedules}
+              staffDaysOff={staffDaysOff}
+              onBooked={() => {
+                setIsOpen(false)
+                router.refresh()
+              }}
             />
           </div>
         </div>

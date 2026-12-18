@@ -96,7 +96,7 @@ const profileSchema = z.object({
 export async function updateUserProfile(rawData: unknown) {
   const validated = profileSchema.safeParse(rawData)
   if (!validated.success) {
-    return { success: false, error: validated.error.errors[0].message }
+    return { success: false, error: validated.error.issues[0].message }
   }
 
   const { name, phone, shopSlug } = validated.data

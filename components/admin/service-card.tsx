@@ -2,7 +2,8 @@ import { Edit2, Clock } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { BusinessType } from "@/lib/dictionaries"
 import { Badge } from "@/components/ui/badge"
-import { getBusinessIcon } from "@/lib/business-icons"
+import { BusinessTypeIcon } from "@/components/icons/business-type-icon"
+import { formatPrice, formatDuration } from "@/lib/format"
 
 interface ServiceCardProps {
   name: string
@@ -29,12 +30,10 @@ export function ServiceCard({
 }: ServiceCardProps) {
   // Format price if it's a number
   const formattedPrice = typeof price === 'number' 
-    ? `₡${price.toLocaleString("es-CR")}` 
-    : price || "₡0"
+    ? formatPrice(price)
+    : price || formatPrice(0)
 
   // Select icon based on business type
-  const ServiceIcon = getBusinessIcon(businessType)
-
   return (
     <div
       onClick={!isPreview ? onClick : undefined}
@@ -55,7 +54,7 @@ export function ServiceCard({
 
       <div className="mb-6 flex items-center gap-4">
         <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-all duration-500 shadow-inner">
-          <ServiceIcon className="h-7 w-7" />
+          <BusinessTypeIcon businessType={businessType} className="h-7 w-7" />
         </div>
         <div className="min-w-0 flex-1">
           <h3 className="text-xl font-bold text-card-foreground line-clamp-2 tracking-tight transition-colors group-hover:text-primary">
@@ -78,7 +77,7 @@ export function ServiceCard({
             <Clock className="h-4 w-4" /> Duración
           </span>
           <Badge variant="secondary" className="font-black rounded-lg px-2.5 py-0.5 border border-border/50">
-            {duration || "0"} min
+            {formatDuration(Number(duration) || 0)}
           </Badge>
         </div>
         {description && (

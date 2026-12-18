@@ -4,6 +4,8 @@ import prisma from "@/lib/prisma"
 import { requireAdmin } from "@/lib/auth-utils"
 import { revalidatePath } from "next/cache"
 import { z } from "zod"
+import { getErrorMessage } from "@/lib/utils"
+import { TIME_OFF_ORDER, TIME_OFF_PAGE_SIZE } from "@/lib/time-off"
 
 const scheduleSchema = z.object({
   id: z.string().optional(),
@@ -217,6 +219,9 @@ export async function deleteStaffTimeOff(
   return { success: true }
 }
 
+/** Shape returned by `getPendingRequests` (type-only export; erased at build time). */
+export type PendingRequests = Awaited<ReturnType<typeof getPendingRequests>>
+
 /**
  * Get all pending requests and new notifications for the shop member
  */
@@ -376,36 +381,50 @@ export async function processRequest(
   return { success: true }
 }
 
-export async function getStaffScheduleContext(shopIdRaw: string, staffIdRaw: string) {
+/**
+ * One page of a staff member's time-off history, newest first. `cursor` is the last row the
+ * client already has; rows strictly after it in `TIME_OFF_ORDER` are returned.
+ */
+export async function getStaffTimeOffPage(
+  shopIdRaw: string,
+  staffIdRaw: string,
+  cursorRaw: { startDate: string; id: string }
+) {
   const validated = z.object({
     shopId: z.string().min(1),
-    staffId: z.string().min(1)
-  }).safeParse({ shopId: shopIdRaw, staffId: staffIdRaw })
+    staffId: z.string().min(1),
+    cursor: z.object({ startDate: z.iso.datetime(), id: z.string().min(1) })
+  }).safeParse({ shopId: shopIdRaw, staffId: staffIdRaw, cursor: cursorRaw })
 
   if (!validated.success) throw new Error("Parámetros inválidos")
-  const { shopId, staffId } = validated.data
-  const [schedules, timeOff] = await Promise.all([
-    prisma.staffSchedule.findMany({
-      where: { shopId, staffId },
-      include: { breaks: true }
-    }),
-    prisma.staffTimeOff.findMany({
-      where: { 
-        shopId, 
-        staffId,
-        endDate: { gte: new Date() } // Only current/future
-      },
-      orderBy: { startDate: "asc" }
-    })
-  ])
+  const { shopId, staffId, cursor } = validated.data
 
-  return { schedules, timeOff }
+  await requireAdmin(shopId)
+
+  const startDate = new Date(cursor.startDate)
+  const rows = await prisma.staffTimeOff.findMany({
+    where: {
+      shopId,
+      staffId,
+      OR: [
+        { startDate: { lt: startDate } },
+        { startDate, id: { lt: cursor.id } }
+      ]
+    },
+    orderBy: TIME_OFF_ORDER,
+    take: TIME_OFF_PAGE_SIZE + 1
+  })
+
+  return { items: rows.slice(0, TIME_OFF_PAGE_SIZE), hasMore: rows.length > TIME_OFF_PAGE_SIZE }
 }
 
 const getStaffDetailsSchema = z.object({
   staffId: z.string().min(1, "El ID del personal es obligatorio"),
   shopId: z.string().min(1, "El ID de la tienda es obligatorio")
 })
+
+/** Staff record returned by `getStaffDetails` (type-only export; erased at build time). */
+export type StaffDetails = NonNullable<Awaited<ReturnType<typeof getStaffDetails>>["data"]>
 
 export async function getStaffDetails(staffIdRaw: string, shopIdRaw: string) {
   try {
@@ -483,8 +502,8 @@ export async function updateStaffStatus(staffIdRaw: string, shopIdRaw: string, i
 
     revalidatePath(`/${shopId}/admin/staff`)
     return { success: true }
-  } catch (error: any) {
-    return { success: false, error: error.message }
+  } catch (error) {
+    return { success: false, error: getErrorMessage(error) }
   }
 }
 
@@ -551,8 +570,8 @@ export async function updateStaffProfile(staffIdRaw: string, shopIdRaw: string, 
 
     revalidatePath(`/${shopId}/admin/staff`)
     return { success: true }
-  } catch (error: any) {
-    return { success: false, error: error.message }
+  } catch (error) {
+    return { success: false, error: getErrorMessage(error) }
   }
 }
 

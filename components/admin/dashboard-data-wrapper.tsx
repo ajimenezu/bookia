@@ -1,10 +1,11 @@
 import { getAppointmentsData } from "@/lib/appointments"
 import prisma from "@/lib/prisma"
 import { DashboardContent } from "./dashboard-content"
+import type { BusinessType } from "@/lib/dictionaries"
 
 interface DashboardDataWrapperProps {
   shopId: string
-  businessType: string
+  businessType: BusinessType
   slug: string
   shopName: string
   whatsappPhone: string | null
@@ -51,6 +52,7 @@ export async function DashboardDataWrapper({
     name: s.name,
     price: s.price,
     duration: s.duration,
+    description: s.description,
     categories: s.categories.map(c => c.name),
   }))
 

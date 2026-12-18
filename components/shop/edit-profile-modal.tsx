@@ -49,7 +49,7 @@ export function EditProfileModal({ user, shopSlug }: EditProfileModalProps) {
       } else {
         toast.error(result.error || "Error al actualizar perfil")
       }
-    } catch (error) {
+    } catch {
       toast.error("Ocurrió un error inesperado")
     } finally {
       setLoading(false)

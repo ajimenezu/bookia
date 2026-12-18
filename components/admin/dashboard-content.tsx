@@ -5,22 +5,25 @@ import { CalendarDays, BadgeCent, TrendingUp, Clock, User } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { getTerminology } from "@/lib/dictionaries"
 import { formatTime } from "@/lib/date-utils"
-import { calculateAppointmentPrice, getAppointmentServicesName } from "@/lib/appointments"
+import { calculateAppointmentPrice, getAppointmentServicesName } from "@/lib/appointment-pricing"
 import { AppointmentActions } from "@/components/admin/appointments/appointment-actions"
 import { AppointmentDetailSheet } from "@/components/admin/appointments/appointment-detail-sheet"
 import { AddAppointmentSheet } from "@/components/admin/appointments/add-appointment-sheet"
+import type { BusinessType } from "@/lib/dictionaries"
+import type { AppointmentWithDetails } from "@/lib/appointments"
+import { formatPrice } from "@/lib/format"
 
 interface DashboardContentProps {
   shopId: string
-  businessType: string
+  businessType: BusinessType
   slug: string
   shopName: string
   whatsappPhone: string | null
-  appointments: any[]
+  appointments: AppointmentWithDetails[]
   monthCount: number
-  mappedServices: any[]
-  mappedStaff: any[]
-  mappedClients: any[]
+  mappedServices: { id: string; name: string; price: number; duration: number; description: string | null; categories: string[] }[]
+  mappedStaff: { id: string; name: string; serviceIds: string[] }[]
+  mappedClients: { id: string; name: string; phone: string | null }[]
 }
 
 export function DashboardContent({ 
@@ -43,9 +46,9 @@ export function DashboardContent({
     [appointments, selectedAppointmentId]
   )
 
-  const t = getTerminology(businessType as any)
+  const t = getTerminology(businessType)
   
-  const handleItemClick = (apt: any) => {
+  const handleItemClick = (apt: AppointmentWithDetails) => {
     setSelectedAppointmentId(apt.id)
     setIsSheetOpen(true)
   }
@@ -57,7 +60,7 @@ export function DashboardContent({
 
   const stats = [
     { label: `${t.appointmentPlural} hoy`, value: appointments.length.toString(), icon: CalendarDays, change: "Actualizado" },
-    { label: "Ingreso estimado hoy", value: `₡${todayIncome.toLocaleString()}`, icon: BadgeCent, change: `Basado en ${t.appointmentPlural.toLowerCase()}` },
+    { label: "Ingreso estimado hoy", value: formatPrice(todayIncome), icon: BadgeCent, change: `Basado en ${t.appointmentPlural.toLowerCase()}` },
     { label: `${t.appointmentPlural} del mes`, value: monthCount.toString(), icon: TrendingUp, change: "Este mes" },
   ]
 
@@ -68,7 +71,7 @@ export function DashboardContent({
         isOpen={isSheetOpen}
         onOpenChange={setIsSheetOpen}
         shopId={shopId}
-        businessType={businessType as any}
+        businessType={businessType}
         services={mappedServices}
         staff={mappedStaff}
       />
@@ -82,7 +85,7 @@ export function DashboardContent({
           shopId={shopId}
           shopName={shopName}
           shopSlug={slug}
-          businessType={businessType as any}
+          businessType={businessType}
           whatsappPhone={whatsappPhone}
           services={mappedServices}
           staff={mappedStaff}
@@ -148,7 +151,7 @@ export function DashboardContent({
                     </p>
                     <div className="flex items-center gap-1.5 mt-1.5">
                       <div className="flex items-center gap-1 text-[10px] text-muted-foreground font-medium bg-muted/30 px-2 py-0.5 rounded-md">
-                        <User className="h-3 w-3" /> {apt.staff ? (apt.staff.name || (apt.staff as any).email?.split('@')[0] || "Staff") : "Sin asignar"}
+                        <User className="h-3 w-3" /> {apt.staff ? (apt.staff.name || apt.staff.email?.split('@')[0] || "Staff") : "Sin asignar"}
                       </div>
                     </div>
                   </div>

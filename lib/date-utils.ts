@@ -45,7 +45,9 @@ export function getWeekRange(weekOffset: number) {
       label,
       day: d.getDate(),
       month: d.toLocaleDateString("es-ES", { month: "short" }),
-      fullDate: fromCRDate(d), // This returns an absolute date representing that day's CR midnight
+      fullDate: fromCRDate(d), // CR midnight written as UTC midnight: read it with getUTC*, not get*
+      /** `YYYY-MM-DD` of this day in Costa Rica. */
+      dateStr: fromCRDate(d).toISOString().slice(0, 10),
       isToday: d.toDateString() === crNow.toDateString()
     };
   });
@@ -63,6 +65,9 @@ export function getWeekRange(weekOffset: number) {
  * @param selectedDate The absolute date to calculate the offset for.
  * @returns The number of weeks between the current week and the selected date's week in CR time.
  */
+/** One day entry produced by `getWeekRange`. */
+export type WeekDate = ReturnType<typeof getWeekRange>["dates"][number]
+
 export function getWeekOffset(selectedDate: Date) {
   const crNow = toCRDate(new Date());
   const crSelected = toCRDate(selectedDate);

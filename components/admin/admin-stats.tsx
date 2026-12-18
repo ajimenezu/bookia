@@ -3,6 +3,7 @@
 import { BadgeCent, TrendingUp } from "lucide-react"
 
 import { BusinessType, getTerminology } from "@/lib/dictionaries"
+import { formatPrice } from "@/lib/format"
 
 interface AdminStatsProps {
   totalRevenue: string | number
@@ -14,7 +15,7 @@ export function AdminStats({ totalRevenue, totalBookings, businessType }: AdminS
   const t = getTerminology(businessType)
   // Ensure we have a string representation for revenue
   const formattedRevenue = typeof totalRevenue === "number"
-    ? new Intl.NumberFormat("es-CR", { style: "currency", currency: "CRC" }).format(totalRevenue).replace("CRC", "₡")
+    ? formatPrice(totalRevenue)
     : totalRevenue
 
   return (

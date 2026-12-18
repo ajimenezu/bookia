@@ -7,12 +7,16 @@ import { ServiceForm } from "./service-form"
 import { BusinessType } from "@/lib/dictionaries"
 import { Button } from "@/components/ui/button"
 import { Plus } from "lucide-react"
-import { getBusinessIcon } from "@/lib/business-icons"
 import { getTerminology } from "@/lib/dictionaries"
+import type { Prisma, ServiceCategory } from "@prisma/client"
+import { BusinessTypeIcon } from "@/components/icons/business-type-icon"
+
+/** A service with the relations loaded by `ServicesContent`. */
+export type ServiceWithRelations = Prisma.ServiceGetPayload<{ include: { staffMembers: true; categories: true } }>
 
 interface ServicesListProps {
-  services: any[]
-  categories?: any[]
+  services: ServiceWithRelations[]
+  categories?: ServiceCategory[]
   slug: string
   shopId: string
   businessType: BusinessType
@@ -20,10 +24,10 @@ interface ServicesListProps {
 }
 
 export function ServicesList({ services, categories = [], slug, shopId, businessType, staffList }: ServicesListProps) {
-  const [selectedService, setSelectedService] = useState<any | null>(null)
+  const [selectedService, setSelectedService] = useState<ServiceWithRelations | null>(null)
   const [isOpen, setIsOpen] = useState(false)
 
-  const handleEdit = (service: any) => {
+  const handleEdit = (service: ServiceWithRelations) => {
     setSelectedService(service)
     setIsOpen(true)
   }
@@ -34,15 +38,13 @@ export function ServicesList({ services, categories = [], slug, shopId, business
   }
 
   const t = getTerminology(businessType)
-  const EmptyIcon = getBusinessIcon(businessType)
-
   return (
     <>
 
       {services.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border py-20 text-center bg-card/10">
           <div className="flex h-20 w-20 items-center justify-center rounded-full bg-muted/50 text-muted-foreground">
-            <EmptyIcon className="h-10 w-10" />
+            <BusinessTypeIcon businessType={businessType} className="h-10 w-10" />
           </div>
           <h3 className="mt-4 text-xl font-semibold text-foreground">No hay {t.servicePlural.toLowerCase()}</h3>
           <p className="mt-2 max-w-sm text-muted-foreground">Aún no has creado ningún {t.service.toLowerCase()}.</p>
@@ -88,7 +90,7 @@ export function ServicesList({ services, categories = [], slug, shopId, business
               businessType={businessType}
               staffList={staffList}
               categoriesList={categories}
-              initialData={selectedService} 
+              initialData={selectedService ?? undefined} 
               onSuccess={handleSuccess} 
             />
           </div>

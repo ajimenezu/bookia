@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition, useEffect, useCallback, useMemo } from "react"
+import { useState, useTransition, useEffect, useCallback, useMemo, useRef } from "react"
 
 import { CheckCircle2, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -13,6 +13,7 @@ import { BusinessType, getTerminology } from "@/lib/dictionaries"
 import { getBusinessIcon } from "@/lib/business-icons"
 import { convertTo12h } from "@/lib/date-utils"
 import { getPlatformUrl } from "@/lib/domain"
+import { validateBookingContact, hasBookingContactErrors } from "@/lib/booking-contact"
 
 // Step Components
 import { ServiceStep } from "./steps/service-step"
@@ -20,6 +21,8 @@ import { StaffStep } from "./steps/staff-step"
 import { DateStep } from "./steps/date-step"
 import { TimeStep } from "./steps/time-step"
 import { InfoStep } from "./steps/info-step"
+import { BusinessTypeIcon } from "@/components/icons/business-type-icon"
+import { formatPrice, formatDuration } from "@/lib/format"
 
 interface ServiceData {
   id: string
@@ -61,11 +64,15 @@ interface BookingFlowProps {
     closeTime: string
     isOpen: boolean
   }[]
+  /** Full days off per professional (`YYYY-MM-DD`), from `getStaffDaysOff`. */
+  staffDaysOff?: Record<string, string[]>
   initialServiceId?: string
   rescheduleId?: string
   initialSelectedServices?: string[]
   initialSelectedStaffId?: string | null
   isLoggedIn?: boolean
+  /** Called after the user dismisses the success dialog (admin sheet closes and refreshes). */
+  onBooked?: () => void
 }
 
 type Step = "service" | "barber" | "date" | "time" | "info"
@@ -73,7 +80,6 @@ type Step = "service" | "barber" | "date" | "time" | "info"
 export function BookingFlow({
   shopId,
   shopName,
-  shopSlug,
   businessType,
   whatsappPhone,
   services,
@@ -85,11 +91,13 @@ export function BookingFlow({
   isAdmin = false,
   clients = [],
   shopSchedules = [],
+  staffDaysOff = {},
   initialServiceId,
   rescheduleId,
   initialSelectedServices,
   initialSelectedStaffId,
-  isLoggedIn = false
+  isLoggedIn = false,
+  onBooked
 }: BookingFlowProps) {
   const t = getTerminology(businessType)
   const BusinessIcon = getBusinessIcon(businessType)
@@ -98,7 +106,7 @@ export function BookingFlow({
     initialSelectedServices || (initialServiceId ? [initialServiceId] : [])
   )
   const [isServiceStepDone, setIsServiceStepDone] = useState(!!initialSelectedServices)
-  const [selectedBarber, setSelectedBarber] = useState<string | null>(
+  const [chosenBarber, setSelectedBarber] = useState<string | null>(
     initialSelectedStaffId || (staff.length === 1 ? staff[0].id : null)
   )
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(undefined)
@@ -109,7 +117,7 @@ export function BookingFlow({
   const [clientType, setClientType] = useState<"registered" | "unregistered">(isAdmin ? "registered" : "unregistered")
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null)
   const [clientSearch, setClientSearch] = useState("")
-  const [touched, setTouched] = useState({ name: false, phone: false })
+  const [touched, setTouched] = useState({ name: false, phone: false, email: false })
   const [showConfirmation, setShowConfirmation] = useState(false)
 
   const [availableSlots, setAvailableSlots] = useState<string[]>([])
@@ -133,16 +141,16 @@ export function BookingFlow({
       : filteredStaff
   }, [filteredStaff])
 
-  // Auto-assign staff if only one is available for the selected services
-  useEffect(() => {
-    if (isServiceStepDone) {
-      if (filteredStaff.length === 1 && selectedBarber !== filteredStaff[0].id) {
-        setSelectedBarber(filteredStaff[0].id)
-      } else if (selectedBarber && selectedBarber !== "auto" && !filteredStaff.some(s => s.id === selectedBarber)) {
-        setSelectedBarber(null)
-      }
-    }
-  }, [isServiceStepDone, filteredStaff, selectedBarber])
+  // Effective staff selection, derived from the user's choice once services are picked:
+  // auto-assign when only one staff member offers the selected services, and drop a choice
+  // that no longer offers them.
+  const selectedBarber = !isServiceStepDone
+    ? chosenBarber
+    : filteredStaff.length === 1
+      ? filteredStaff[0].id
+      : chosenBarber && chosenBarber !== "auto" && !filteredStaff.some(s => s.id === chosenBarber)
+        ? null
+        : chosenBarber
 
   const currentStep: Step = !isServiceStepDone
     ? "service"
@@ -154,7 +162,12 @@ export function BookingFlow({
           ? "time"
           : "info"
 
-  const stepNumber = { service: 1, barber: 2, date: 3, time: 4, info: 5 }
+  // The staff step is skipped when only one staff member offers the selected services,
+  // so it's left out of the progress indicator too.
+  const visibleSteps: Step[] = filteredStaff.length === 1
+    ? ["service", "date", "time", "info"]
+    : ["service", "barber", "date", "time", "info"]
+  const currentStepIndex = Math.max(0, visibleSteps.indexOf(currentStep))
 
   // 1. Persistence Logic
   const saveBookingState = useCallback((step?: Step) => {
@@ -175,8 +188,13 @@ export function BookingFlow({
     localStorage.removeItem(`pending_booking_${shopId}`)
   }, [shopId])
 
-  // Restore state on mount
+  // Restore state on mount. This must run after hydration (localStorage doesn't exist on the
+  // server), so it is a genuine sync from an external system and stays an effect.
+  const restoredRef = useRef(false)
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
+    if (restoredRef.current) return
+    restoredRef.current = true
     const saved = localStorage.getItem(`pending_booking_${shopId}`)
     if (saved) {
       try {
@@ -212,23 +230,13 @@ export function BookingFlow({
         localStorage.removeItem(`pending_booking_${shopId}`)
       }
     }
-  }, [shopId])
+  }, [shopId, initialServiceId])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const handleAuthRedirect = (type: 'login' | 'register') => {
     saveBookingState()
     const path = type === 'login' ? 'login' : 'register'
-    window.location.href = `/${path}`
-  }
-
-  // Formatting utils
-  const formatPrice = (price: number) =>
-    new Intl.NumberFormat("es-CR", { style: "currency", currency: "CRC" }).format(price).replace("CRC", "₡")
-
-  const formatDuration = (minutes: number) => {
-    if (minutes < 60) return `${minutes} min`
-    const h = Math.floor(minutes / 60)
-    const m = minutes % 60
-    return m > 0 ? `${h}h ${m}min` : `${h}h`
+    router.push(`/${path}`)
   }
 
   const handleDateSelect = async (date: Date | undefined) => {
@@ -239,9 +247,12 @@ export function BookingFlow({
       setLoadingSlots(true)
       try {
         const dateStr = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-        const slots = await fetchAvailableSlots(shopId, selectedBarber, dateStr)
+        const slots = await fetchAvailableSlots(shopId, selectedBarber, dateStr, {
+          serviceIds: selectedServices,
+          excludeAppointmentId: rescheduleId,
+        })
         setAvailableSlots(slots)
-      } catch (error) {
+      } catch {
         setAvailableSlots([])
       } finally {
         setLoadingSlots(false)
@@ -250,7 +261,16 @@ export function BookingFlow({
   }
 
   const handleConfirm = () => {
-    if (!clientName || !clientPhone || selectedServices.length === 0 || !selectedBarber || !selectedDate || !selectedTime) return
+    const isExistingClientAdminBooking = isAdmin && clientType === "registered"
+    if (isExistingClientAdminBooking && !selectedClientId) return
+    const contactErrors = validateBookingContact({
+      name: clientName,
+      phone: clientPhone,
+      email: clientEmail,
+      requirePhone: !isExistingClientAdminBooking,
+    })
+    if (isExistingClientAdminBooking) delete contactErrors.phone
+    if (hasBookingContactErrors(contactErrors) || selectedServices.length === 0 || !selectedBarber || !selectedDate || !selectedTime) return
 
     setBookingError(null)
     startTransition(async () => {
@@ -261,9 +281,9 @@ export function BookingFlow({
         staffId: selectedBarber === "auto" && assignedAutoStaff ? assignedAutoStaff.id : selectedBarber,
         date: dateStr,
         time: selectedTime,
-        customerName: clientName,
-        customerPhone: clientPhone,
-        customerEmail: clientEmail || undefined,
+        customerName: clientName.trim(),
+        customerPhone: clientPhone.trim() || undefined,
+        customerEmail: clientEmail.trim() || undefined,
         rescheduleId,
         ...(isAdmin ? { isAdminBooking: true, customerId: clientType === 'registered' ? selectedClientId || undefined : undefined } : {})
       })
@@ -286,14 +306,16 @@ export function BookingFlow({
     setClientName(initialClientName || "")
     setClientPhone(initialClientPhone || "")
     setClientEmail(initialClientEmail || "")
-    setTouched({ name: false, phone: false })
+    setTouched({ name: false, phone: false, email: false })
     setShowConfirmation(false)
     setBookingError(null)
     setAvailableSlots([])
     setAssignedAutoStaff(null)
     clearBookingState()
 
-    if (!isAdmin) {
+    if (onBooked) {
+      onBooked()
+    } else if (!isAdmin) {
       if (isLoggedIn) {
         router.push(`/profile`)
       } else {
@@ -314,7 +336,7 @@ export function BookingFlow({
           <div className="mx-auto flex h-16 max-w-lg items-center justify-between px-6">
             <Link href="/" className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20">
-                <BusinessIcon className="h-4.5 w-4.5" />
+                <BusinessTypeIcon businessType={businessType} className="h-4.5 w-4.5" />
               </div>
               <span className="text-xl font-black text-foreground tracking-tight">BookIA</span>
             </Link>
@@ -351,12 +373,14 @@ export function BookingFlow({
 
         {/* Progress */}
         <div className={cn("flex items-center justify-center gap-3 px-4 sm:px-6", isAdmin ? "mb-8" : "mb-12")}>
-          {[1, 2, 3, 4, 5].map((step) => (
+          <span className="sr-only">Paso {currentStepIndex + 1} de {visibleSteps.length}</span>
+          {visibleSteps.map((step, index) => (
             <div
               key={step}
+              aria-hidden="true"
               className={cn(
                 "h-2 rounded-full transition-all duration-500 shadow-inner",
-                step === stepNumber[currentStep] ? "w-12 bg-primary" : step < stepNumber[currentStep] ? "w-6 bg-primary/40" : "w-6 bg-secondary"
+                index === currentStepIndex ? "w-12 bg-primary" : index < currentStepIndex ? "w-6 bg-primary/40" : "w-6 bg-secondary"
               )}
             />
           ))}
@@ -396,6 +420,8 @@ export function BookingFlow({
             selectedDate={selectedDate}
             handleDateSelect={handleDateSelect}
             shopSchedules={shopSchedules}
+            staffDaysOff={staffDaysOff}
+            selectedBarber={selectedBarber}
             staff={filteredStaff}
             setIsServiceStepDone={setIsServiceStepDone}
             setSelectedBarber={setSelectedBarber}
@@ -414,6 +440,7 @@ export function BookingFlow({
             selectedBarber={selectedBarber}
             shopId={shopId}
             selectedServices={selectedServices}
+            rescheduleId={rescheduleId}
             setAssignedAutoStaff={setAssignedAutoStaff}
             setLoadingStaff={setLoadingStaff}
             setBookingError={setBookingError}
@@ -440,6 +467,7 @@ export function BookingFlow({
             totalDuration={totalDuration}
             totalPrice={totalPrice}
             isAdmin={isAdmin}
+            isReschedule={!!rescheduleId}
             clientType={clientType}
             setClientType={setClientType}
             setSelectedClientId={setSelectedClientId}
@@ -473,7 +501,7 @@ export function BookingFlow({
       </main>
 
       {/* Success Dialog */}
-      <Dialog open={showConfirmation} onOpenChange={setShowConfirmation}>
+      <Dialog open={showConfirmation} onOpenChange={(open) => { if (!open) handleReset() }}>
         <DialogContent className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[90%] max-w-md bg-card border-border shadow-2xl rounded-[2.5rem] p-8 sm:p-12 overflow-hidden animate-in zoom-in duration-500">
           <div className="absolute top-0 left-0 w-full h-2 bg-gradient-to-r from-primary/40 via-primary to-primary/40" />
           <DialogHeader className="items-center space-y-6">
@@ -486,7 +514,7 @@ export function BookingFlow({
             <div className="space-y-2">
               <DialogTitle className="text-3xl font-black text-card-foreground tracking-tight">¡Todo listo!</DialogTitle>
               <DialogDescription className="text-muted-foreground font-medium text-lg">
-                Tu cita ha sido agendada con éxito
+                {rescheduleId ? "Tu cita ha sido reagendada con éxito" : "Tu cita ha sido agendada con éxito"}
               </DialogDescription>
             </div>
           </DialogHeader>

@@ -18,7 +18,7 @@ export default async function StaffPage({ params }: PageProps) {
   if (!shop) notFound()
 
   const { user, role, shopId, isSuperAdmin, businessType } = await requireAdmin(shop.id, `/login`)
-  const t = getTerminology(businessType as any)
+  const t = getTerminology(businessType)
 
   return (
     <div className="animate-in fade-in duration-500">
@@ -28,7 +28,7 @@ export default async function StaffPage({ params }: PageProps) {
           <p className="mt-1 text-muted-foreground italic text-sm">Gestiona el equipo y personal de tu negocio</p>
         </div>
         {(role === "OWNER" || isSuperAdmin) && (
-          <CreateUserModal currentUserRole={role as any} isSuperAdmin={isSuperAdmin} shopId={shopId} mode="STAFF" businessType={businessType} />
+          <CreateUserModal currentUserRole={role} isSuperAdmin={isSuperAdmin} shopId={shopId} mode="STAFF" businessType={businessType} />
         )}
       </div>
 

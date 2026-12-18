@@ -6,13 +6,13 @@ import { getShopUrl } from "@/lib/domain"
 import { z } from "zod"
 
 const schema = z.object({
-  email: z.string().email("Email inválido").toLowerCase().trim(),
+  email: z.email("Email inválido").toLowerCase().trim(),
 })
 
 export async function requestPasswordReset(slug: string, formData: FormData) {
   const validated = schema.safeParse(Object.fromEntries(formData.entries()))
   if (!validated.success) {
-    return { success: false, error: validated.error.errors[0].message }
+    return { success: false, error: validated.error.issues[0].message }
   }
 
   const shop = await prisma.shop.findFirst({ where: { slug } })

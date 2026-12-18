@@ -28,6 +28,8 @@ import { createUser, getShopServices } from "@/app/[slug]/admin/clientes/actions
 import { toast } from "sonner"
 import { Role } from "@prisma/client"
 import { cn } from "@/lib/utils"
+import type { BusinessType } from "@/lib/dictionaries"
+import { formatDuration } from "@/lib/format"
 
 interface ServiceOption { id: string; name: string; duration: number }
 
@@ -36,11 +38,11 @@ interface CreateUserModalProps {
   isSuperAdmin: boolean
   shopId?: string
   mode?: 'CLIENT' | 'STAFF'
-  businessType?: string
+  businessType?: BusinessType
 }
 
 export function CreateUserModal({ currentUserRole, isSuperAdmin, shopId, mode = 'CLIENT', businessType = 'BARBERIA' }: CreateUserModalProps) {
-  const t = getTerminology(businessType as any)
+  const t = getTerminology(businessType)
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [services, setServices] = useState<ServiceOption[]>([])
@@ -266,11 +268,11 @@ export function CreateUserModal({ currentUserRole, isSuperAdmin, shopId, mode = 
                           )}
                         >
                           {s.name}
-                          <span className="text-[10px] opacity-60 font-normal">{s.duration}min</span>
+                          <span className="text-[10px] opacity-60 font-normal">{formatDuration(s.duration)}</span>
                         </button>
                       ))}
                       {filteredServices.length === 0 && serviceSearch && (
-                        <p className="text-xs text-muted-foreground italic py-1">Sin resultados para "{serviceSearch}"</p>
+                        <p className="text-xs text-muted-foreground italic py-1">Sin resultados para “{serviceSearch}”</p>
                       )}
                     </div>
                   </div>

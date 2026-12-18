@@ -1,3 +1,4 @@
+import { formatPhone, getWhatsAppUrl } from "@/lib/phone"
 import type { EmailTheme } from "../theme"
 import { shortenAddress } from "@/lib/utils"
 
@@ -148,7 +149,7 @@ export function renderBookingConfirmation(d: BookingConfirmationTemplateData): {
       : ""
     }
               ${shop.whatsappPhone
-      ? `<div style="font-size:14px;color:#374151;margin-bottom:24px"><strong>WhatsApp:</strong> <a href="https://wa.me/${shop.whatsappPhone.replace(/\D/g, "")}" target="_blank" style="color:${theme.primary};text-decoration:underline;">${escapeHtml(shop.whatsappPhone)}</a></div>`
+      ? `<div style="font-size:14px;color:#374151;margin-bottom:24px"><strong>WhatsApp:</strong> <a href="${getWhatsAppUrl(shop.whatsappPhone) ?? "#"}" target="_blank" style="color:${theme.primary};text-decoration:underline;">${escapeHtml(formatPhone(shop.whatsappPhone))}</a></div>`
       : ""
     }
 

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition, useEffect } from "react"
+import { useMemo, useState, useSyncExternalStore, useTransition } from "react"
 import {
   Sheet,
   SheetContent,
@@ -11,25 +11,49 @@ import {
 import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Check, Calendar, Clock, AlertCircle, Info, User, XCircle } from "lucide-react"
-import { cn } from "@/lib/utils"
-import { processRequest, markAppointmentAsNotified, markAllAppointmentsAsNotified } from "@/app/[slug]/admin/staff/actions"
+import { cn, getErrorMessage } from "@/lib/utils"
+import { processRequest, markAppointmentAsNotified, markAllAppointmentsAsNotified, type PendingRequests } from "@/app/[slug]/admin/staff/actions"
 import { toast } from "sonner"
 import { Separator } from "@/components/ui/separator"
+import { formatDateCR } from "@/lib/format"
+import { timeOffLabel } from "@/lib/time-off"
 
 
+
+/** Notified lists are optional: the sidebar starts with an empty placeholder before data loads. */
+export type PanelRequests = Pick<PendingRequests, "schedules" | "timeOff" | "appointments"> &
+  Partial<Pick<PendingRequests, "myNotifiedSchedules" | "myNotifiedTimeOff">>
 
 interface ApprovalSidePanelProps {
   shopId: string
   open: boolean
   onOpenChange: (open: boolean) => void
-  initialRequests: {
-    schedules: any[]
-    timeOff: any[]
-    appointments: any[]
-    myNotifiedSchedules?: any[]
-    myNotifiedTimeOff?: any[]
+  initialRequests: PanelRequests
+  onRequestsChange?: (requests: PanelRequests) => void
+}
+
+const DISMISSED_KEY = "dismissedPermissions"
+const DISMISSED_EVENT = "dismissed-permissions-change"
+
+/** Permission notices the user already acknowledged, persisted in localStorage. */
+function subscribeDismissed(onChange: () => void) {
+  window.addEventListener("storage", onChange)
+  window.addEventListener(DISMISSED_EVENT, onChange)
+  return () => {
+    window.removeEventListener("storage", onChange)
+    window.removeEventListener(DISMISSED_EVENT, onChange)
   }
-  onRequestsChange?: (requests: any) => void
+}
+const getDismissedSnapshot = () => localStorage.getItem(DISMISSED_KEY) ?? "[]"
+const getDismissedServerSnapshot = () => "[]"
+
+function parseDismissed(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : []
+  } catch {
+    return []
+  }
 }
 
 export function ApprovalSidePanel({
@@ -40,20 +64,24 @@ export function ApprovalSidePanel({
   onRequestsChange
 }: ApprovalSidePanelProps) {
   const [isPending, startTransition] = useTransition()
-  const [requests, setRequests] = useState(initialRequests)
+  const [storedRequests, setRequests] = useState(initialRequests)
 
-  useEffect(() => {
-    try {
-      const dismissed = JSON.parse(localStorage.getItem("dismissedPermissions") || "[]")
-      setRequests({
-        ...initialRequests,
-        myNotifiedSchedules: initialRequests.myNotifiedSchedules?.filter(s => !dismissed.includes(s.id)),
-        myNotifiedTimeOff: initialRequests.myNotifiedTimeOff?.filter(to => !dismissed.includes(to.id))
-      })
-    } catch (e) {
-      setRequests(initialRequests)
+  // Reset local edits when the server sends a new list
+  const [prevInitialRequests, setPrevInitialRequests] = useState(initialRequests)
+  if (prevInitialRequests !== initialRequests) {
+    setPrevInitialRequests(initialRequests)
+    setRequests(initialRequests)
+  }
+
+  const dismissedRaw = useSyncExternalStore(subscribeDismissed, getDismissedSnapshot, getDismissedServerSnapshot)
+  const requests = useMemo(() => {
+    const dismissed = parseDismissed(dismissedRaw)
+    return {
+      ...storedRequests,
+      myNotifiedSchedules: storedRequests.myNotifiedSchedules?.filter(s => !dismissed.includes(s.id)),
+      myNotifiedTimeOff: storedRequests.myNotifiedTimeOff?.filter(to => !dismissed.includes(to.id))
     }
-  }, [initialRequests])
+  }, [storedRequests, dismissedRaw])
 
   const handleAction = (type: "SCHEDULE" | "TIMEOFF", id: string, action: "APPROVE" | "REJECT") => {
     startTransition(async () => {
@@ -71,31 +99,32 @@ export function ApprovalSidePanel({
           setRequests(updated)
           onRequestsChange?.(updated)
         }
-      } catch (e: any) {
-        toast.error(e.message)
+      } catch (e) {
+        toast.error(getErrorMessage(e))
       }
     })
   }
 
   const handleAcknowledgePermission = (type: "SCHEDULE" | "TIMEOFF", id: string) => {
     try {
-      const dismissed = JSON.parse(localStorage.getItem("dismissedPermissions") || "[]")
+      const dismissed = parseDismissed(getDismissedSnapshot())
       if (!dismissed.includes(id)) {
         dismissed.push(id)
-        localStorage.setItem("dismissedPermissions", JSON.stringify(dismissed))
+        localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissed))
+        window.dispatchEvent(new Event(DISMISSED_EVENT))
       }
       
       if (type === "SCHEDULE") {
-        const updated = { ...requests, myNotifiedSchedules: requests.myNotifiedSchedules?.filter((s: any) => s.id !== id) }
+        const updated = { ...requests, myNotifiedSchedules: requests.myNotifiedSchedules?.filter((s) => s.id !== id) }
         setRequests(updated)
         onRequestsChange?.(updated)
       } else {
-        const updated = { ...requests, myNotifiedTimeOff: requests.myNotifiedTimeOff?.filter((s: any) => s.id !== id) }
+        const updated = { ...requests, myNotifiedTimeOff: requests.myNotifiedTimeOff?.filter((s) => s.id !== id) }
         setRequests(updated)
         onRequestsChange?.(updated)
       }
-    } catch (e: any) {
-      toast.error(e.message)
+    } catch (e) {
+      toast.error(getErrorMessage(e))
     }
   }
 
@@ -107,8 +136,8 @@ export function ApprovalSidePanel({
         const updated = { ...requests, appointments: requests.appointments.filter(a => a.id !== id) }
         setRequests(updated)
         onRequestsChange?.(updated)
-      } catch (e: any) {
-        toast.error(e.message)
+      } catch (e) {
+        toast.error(getErrorMessage(e))
       }
     })
   }
@@ -125,8 +154,8 @@ export function ApprovalSidePanel({
       try {
         await markAllAppointmentsAsNotified(shopId)
         toast.success("Todas las citas marcadas como leídas")
-      } catch (e: any) {
-        toast.error("Error al marcar citas: " + e.message)
+      } catch (e) {
+        toast.error("Error al marcar citas: " + getErrorMessage(e))
         // Rollback on error
         setRequests(prev => ({ ...prev, appointments: previousAppointments }))
       }
@@ -166,7 +195,7 @@ export function ApprovalSidePanel({
                   <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                     <Check className="h-3 w-3" /> Estado de tus Horarios
                   </h3>
-                  {requests.myNotifiedSchedules.map((s: any) => (
+                  {requests.myNotifiedSchedules.map((s) => (
                     <div key={s.id} className="rounded-xl border border-border bg-card p-4 space-y-3 shadow-sm">
                       <div className="flex items-center gap-3">
                         <div className={cn(
@@ -206,7 +235,7 @@ export function ApprovalSidePanel({
                   <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                     <Check className="h-3 w-3" /> Estado de tus Permisos
                   </h3>
-                  {requests.myNotifiedTimeOff.map((to: any) => (
+                  {requests.myNotifiedTimeOff.map((to) => (
                     <div key={to.id} className="rounded-xl border border-border bg-card p-4 space-y-3 shadow-sm">
                       <div className="flex items-center gap-3">
                         <div className={cn(
@@ -216,7 +245,7 @@ export function ApprovalSidePanel({
                           {to.status === "REJECTED" ? <XCircle className="h-4 w-4" /> : <Check className="h-4 w-4" />}
                         </div>
                         <div>
-                          <p className="text-sm font-bold">{to.type}</p>
+                          <p className="text-sm font-bold">{timeOffLabel(to.type)}</p>
                           <span className={cn(
                             "text-[9px] font-black px-1.5 py-0.5 rounded-full uppercase tracking-tighter",
                             to.status === "REJECTED" ? "bg-destructive text-destructive-foreground" : "bg-success text-success-foreground"
@@ -228,7 +257,7 @@ export function ApprovalSidePanel({
                       <div className="text-sm bg-muted/30 rounded-lg p-2 border border-border/50">
                         <p className="font-semibold text-xs flex items-center gap-1.5">
                           <Calendar className="h-3 w-3 text-primary" />
-                          {new Date(to.startDate).toLocaleDateString([], { timeZone: 'UTC' })} al {new Date(to.endDate).toLocaleDateString([], { timeZone: 'UTC' })}
+                          {formatDateCR(to.startDate)} al {formatDateCR(to.endDate)}
                         </p>
                       </div>
                       <Button 
@@ -272,7 +301,7 @@ export function ApprovalSidePanel({
                         {s.breaks.length > 0 && (
                           <div className="mt-1 pt-1 border-t border-border/30">
                             <p className="text-[10px] text-muted-foreground mb-1 font-bold">Descansos:</p>
-                            {s.breaks.map((b: any, bi: number) => (
+                            {s.breaks.map((b, bi) => (
                               <p key={bi} className="text-[11px] font-medium flex items-center gap-1">
                                 • {b.startTime} - {b.endTime}
                               </p>
@@ -321,18 +350,18 @@ export function ApprovalSidePanel({
                           </div>
                           <div>
                             <p className="text-sm font-bold">{to.staff.name}</p>
-                            <p className="text-[10px] text-muted-foreground font-medium uppercase">{to.type}</p>
+                            <p className="text-[10px] text-muted-foreground font-medium uppercase">{timeOffLabel(to.type)}</p>
                           </div>
                         </div>
                       </div>
                       <div className="text-sm bg-muted/30 rounded-lg p-2 border border-border/50">
                         <p className="font-semibold text-xs flex items-center gap-1.5">
                           <Calendar className="h-3 w-3 text-primary" />
-                          {new Date(to.startDate).toLocaleDateString([], { timeZone: 'UTC' })} al {new Date(to.endDate).toLocaleDateString([], { timeZone: 'UTC' })}
+                          {formatDateCR(to.startDate)} al {formatDateCR(to.endDate)}
                         </p>
                         {to.note && (
                           <p className="text-[11px] text-muted-foreground mt-1 italic flex items-center gap-1">
-                            <Info className="h-2.5 w-2.5" /> "{to.note}"
+                            <Info className="h-2.5 w-2.5" /> “{to.note}”
                           </p>
                         )}
                       </div>
@@ -400,14 +429,14 @@ export function ApprovalSidePanel({
                             )}
                           </div>
                           <p className="text-[10px] text-muted-foreground font-medium uppercase">
-                            {app.services?.map((s: any) => s.name).join(", ") || "Servicio"}
+                            {app.services?.map((s) => s.name).join(", ") || "Servicio"}
                           </p>
                         </div>
                       </div>
                       <div className="text-sm bg-muted/30 rounded-lg p-2 border border-border/50">
                         <p className="flex items-center justify-between">
                           <span className="text-muted-foreground">Fecha:</span>
-                          <span className="font-semibold">{new Date(app.startTime).toLocaleDateString([], { timeZone: 'UTC' })}</span>
+                          <span className="font-semibold">{formatDateCR(app.startTime)}</span>
                         </p>
                         <p className="flex items-center justify-between mt-1">
                           <span className="text-muted-foreground">Hora:</span>

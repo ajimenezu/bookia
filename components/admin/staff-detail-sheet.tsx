@@ -39,7 +39,7 @@ import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { getStaffDetails, updateStaffStatus, updateStaffProfile } from "@/app/[slug]/admin/staff/actions"
+import { getStaffDetails, updateStaffStatus, updateStaffProfile, type StaffDetails } from "@/app/[slug]/admin/staff/actions"
 import { getShopServices } from "@/app/[slug]/admin/clientes/actions"
 import { formatTime } from "@/lib/date-utils"
 import { Role } from "@prisma/client"
@@ -47,7 +47,8 @@ import { StatusBadge } from "./appointments/status-badge"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
 import { getTerminology } from "@/lib/dictionaries"
-import { getAppointmentServicesName } from "@/lib/appointments"
+import { getAppointmentServicesName } from "@/lib/appointment-pricing"
+import type { BusinessType } from "@/lib/dictionaries"
 
 interface StaffDetailSheetProps {
   staffId: string | null
@@ -57,7 +58,7 @@ interface StaffDetailSheetProps {
   currentUserRole: Role
   currentUserId: string
   isSuperAdmin: boolean
-  businessType: string
+  businessType: BusinessType
 }
 
 export function StaffDetailSheet({ 
@@ -71,12 +72,12 @@ export function StaffDetailSheet({
   businessType
 }: StaffDetailSheetProps) {
   const [loading, setLoading] = useState(false)
-  const [staffData, setStaffData] = useState<any>(null)
+  const [staffData, setStaffData] = useState<StaffDetails | null>(null)
   const [isEditing, setIsEditing] = useState(false)
   const [editForm, setEditForm] = useState({ name: "", phone: "" })
   const [editServiceIds, setEditServiceIds] = useState<string[]>([])
   const [editNone, setEditNone] = useState(false)
-  const t = getTerminology(businessType as any)
+  const t = getTerminology(businessType)
   const [shopServices, setShopServices] = useState<{id: string; name: string; duration: number}[]>([])
   const [isSavePending, startSaveTransition] = useTransition()
   const [isStatusPending, startStatusTransition] = useTransition()
@@ -97,7 +98,7 @@ export function StaffDetailSheet({
             name: staffRes.data.name || "",
             phone: staffRes.data.phone || ""
           })
-          const assignedIds = (staffRes.data.staffServices || []).map((s: any) => s.id)
+          const assignedIds = (staffRes.data.staffServices || []).map(s => s.id)
           setEditServiceIds(assignedIds)
           setEditNone(assignedIds.length === 0)
         }
@@ -125,10 +126,9 @@ export function StaffDetailSheet({
       const result = await updateStaffStatus(staffId!, shopId, !isActive)
       if (result.success) {
         toast.success(isActive ? "Personal desactivado" : "Personal activado")
-        setStaffData({
-          ...staffData,
-          memberships: [{ ...membership, isActive: !isActive }]
-        })
+        setStaffData(prev => prev && membership
+          ? { ...prev, memberships: [{ ...membership, isActive: !isActive }] }
+          : prev)
       } else {
         toast.error(result.error)
       }
@@ -143,8 +143,8 @@ export function StaffDetailSheet({
       })
       if (result.success) {
         toast.success("Perfil actualizado")
-        setStaffData({
-          ...staffData,
+        setStaffData(prev => prev && {
+          ...prev,
           name: editForm.name,
           phone: editForm.phone,
           staffServices: editServiceIds.map(id => ({ id, name: shopServices.find(s => s.id === id)?.name || id }))
@@ -369,7 +369,7 @@ export function StaffDetailSheet({
 
                   <div className="space-y-4">
                     {appointments.length > 0 ? (
-                      appointments.map((app: any) => (
+                      appointments.map((app) => (
                         <div key={app.id} className="group glass-card rounded-2xl p-5 border border-border shadow-sm hover:border-primary/30 transition-all bg-card/40">
                           <div className="flex items-start justify-between gap-4 mb-4">
                             <div className="space-y-1">

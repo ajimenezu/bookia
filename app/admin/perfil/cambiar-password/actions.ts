@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 import { createClient } from "@/lib/supabase/server"
 import prisma from "@/lib/prisma"
 import { getAdminUser } from "@/lib/auth-utils"
+import { getShopUrl } from "@/lib/domain"
 import { z } from "zod"
 
 const passwordSchema = z.object({
@@ -25,7 +26,7 @@ export async function updatePassword(formData: FormData) {
 
   const validated = passwordSchema.safeParse(rawData)
   if (!validated.success) {
-    throw new Error(validated.error.errors[0].message)
+    throw new Error(validated.error.issues[0].message)
   }
 
   const { password } = validated.data
@@ -42,18 +43,16 @@ export async function updatePassword(formData: FormData) {
   await prisma.user.update({
     where: { id: account.user.id },
     data: { needsPasswordChange: false }
-  } as any) // Type cast due to stale Prisma types in some environments
+  })
 
   revalidatePath("/", "layout")
   
-  // Determine redirect path based on role
+  // This page lives on the apex domain, so send the user to their shop's subdomain admin
+  // (an absolute URL; `/<slug>/admin` would only get there through the legacy 301).
   let redirectPath = "/"
-  if (account.role === "SUPER_ADMIN") {
-    redirectPath = "/admin"
-  } else if (account.memberships && account.memberships.length > 0) {
-    // Redirect to the first shop they belong to
-    const firstShop = account.memberships[0] as any
-    redirectPath = `/${firstShop.shop.slug}/admin`
+  const firstShop = account.memberships?.[0]
+  if (firstShop) {
+    redirectPath = `${getShopUrl(firstShop.shop.slug)}/admin`
   }
 
   return { success: true, redirectPath }

@@ -19,7 +19,7 @@ export default async function ServiciosPage({ params }: PageProps) {
   if (!shop) notFound()
 
   const { businessType, shopId } = await requireAdmin(shop.id, `/login`)
-  const t = getTerminology(businessType as any)
+  const t = getTerminology(businessType)
 
   const [staffMembers, categories] = await Promise.all([
     prisma.shopMember.findMany({
@@ -46,11 +46,11 @@ export default async function ServiciosPage({ params }: PageProps) {
           <h1 className="text-2xl font-bold text-foreground md:text-3xl">{t.servicePlural}</h1>
           <p className="mt-1 text-muted-foreground italic text-sm">Gestiona los {t.servicePlural.toLowerCase()} de tu negocio</p>
         </div>
-        <CreateServiceButton shopId={shopId} slug={slug} businessType={businessType as any} staffList={staffList} categoriesList={categories} />
+        <CreateServiceButton shopId={shopId} slug={slug} businessType={businessType} staffList={staffList} categoriesList={categories} />
       </div>
 
       <Suspense fallback={<ServicesSkeleton />}>
-        <ServicesContent shopId={shopId} slug={slug} businessType={businessType as any} staffList={staffList} />
+        <ServicesContent shopId={shopId} slug={slug} businessType={businessType} staffList={staffList} />
       </Suspense>
     </div>
   )

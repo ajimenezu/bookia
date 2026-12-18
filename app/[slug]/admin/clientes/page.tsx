@@ -21,7 +21,7 @@ export default async function ClientesPage({ params, searchParams }: PageProps) 
 
   const { shopId, isSuperAdmin, role, businessType } = await requireAdmin(shop.id, `/login`)
   const { q } = await searchParams
-  const t = getTerminology(businessType as any)
+  const t = getTerminology(businessType)
 
   return (
     <div className="animate-in fade-in duration-500">

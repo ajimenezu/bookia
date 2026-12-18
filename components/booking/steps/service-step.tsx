@@ -6,6 +6,9 @@ import { CheckCircle2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { LogIn, UserPlus } from "lucide-react"
+import type { Terminology } from "@/lib/dictionaries"
+import { getWhatsAppUrl } from "@/lib/phone"
+import type { LucideIcon } from "lucide-react"
 
 interface ServiceData {
   id: string
@@ -21,8 +24,8 @@ interface ServiceStepProps {
   selectedServices: string[]
   setSelectedServices: Dispatch<SetStateAction<string[]>>
   setIsServiceStepDone: Dispatch<SetStateAction<boolean>>
-  t: any
-  BusinessIcon: any
+  t: Terminology
+  BusinessIcon: LucideIcon
   formatPrice: (price: number) => string
   formatDuration: (minutes: number) => string
   totalPrice: number
@@ -47,6 +50,7 @@ export function ServiceStep({
   handleAuthRedirect,
   whatsappPhone
 }: ServiceStepProps) {
+  const whatsappHref = getWhatsAppUrl(whatsappPhone)
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const allCategories = Array.from(new Set(services.flatMap(s => s.categories || []))).sort()
   const filteredServices = selectedCategory 
@@ -154,9 +158,9 @@ export function ServiceStep({
           )
         })}
       </div>
-      {whatsappPhone && (
+      {whatsappHref && (
         <a
-          href={`https://wa.me/${whatsappPhone.replace(/\D/g, '')}`}
+          href={whatsappHref}
           target="_blank"
           rel="noopener noreferrer"
         >

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { 
   Calendar, 
   Clock, 
@@ -25,15 +25,17 @@ import {
 } from "@/components/ui/collapsible"
 import { StatusBadge } from "./appointments/status-badge"
 import { formatTime } from "@/lib/date-utils"
-import { getAppointmentServicesName } from "@/lib/appointments"
+import { getAppointmentServicesName } from "@/lib/appointment-pricing"
 import { cn } from "@/lib/utils"
 import { addAppointmentNote, updateAppointmentNote, deleteAppointmentNote } from "@/app/schedule/actions"
 import { toast } from "sonner"
 import { formatDistanceToNow } from "date-fns"
 import { es } from "date-fns/locale"
+import type { ClientAppointment } from "@/app/[slug]/admin/clientes/actions"
+import type { LocalNote } from "@/lib/appointments"
 
 interface ClientAppointmentCardProps {
-  appointment: any
+  appointment: ClientAppointment
   shopId: string
   onUpdate?: () => void
 }
@@ -47,12 +49,14 @@ export function ClientAppointmentCard({ appointment, shopId, onUpdate }: ClientA
   const [isUpdatingNote, setIsUpdatingNote] = useState(false)
   
   // Optimistic UI state
-  const [localNotes, setLocalNotes] = useState<any[]>(appointment.notes || [])
+  const [localNotes, setLocalNotes] = useState<LocalNote[]>(appointment.notes || [])
 
-  // Sync local notes when appointment prop changes
-  useEffect(() => {
+  // Reset local notes when the appointment prop brings new notes
+  const [prevNotes, setPrevNotes] = useState(appointment.notes)
+  if (prevNotes !== appointment.notes) {
+    setPrevNotes(appointment.notes)
     setLocalNotes(appointment.notes || [])
-  }, [appointment.notes])
+  }
 
   const handleAddNote = async (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -88,7 +92,7 @@ export function ClientAppointmentCard({ appointment, shopId, onUpdate }: ClientA
         setNewNote(content)
         toast.error(result.error || "Error al agregar nota")
       }
-    } catch (error) {
+    } catch {
       setLocalNotes(prev => prev.filter(n => n.id !== tempId))
       setNewNote(content)
       toast.error("Error de conexión")
@@ -119,11 +123,11 @@ export function ClientAppointmentCard({ appointment, shopId, onUpdate }: ClientA
         onUpdate?.()
       } else {
         // Rollback
-        setLocalNotes(prev => prev.map(n => n.id === noteId ? { ...n, content: originalContent } : n))
+        setLocalNotes(prev => prev.map(n => n.id === noteId ? { ...n, content: originalContent ?? n.content } : n))
         toast.error(result.error || "Error al actualizar nota")
       }
-    } catch (error) {
-      setLocalNotes(prev => prev.map(n => n.id === noteId ? { ...n, content: originalContent } : n))
+    } catch {
+      setLocalNotes(prev => prev.map(n => n.id === noteId ? { ...n, content: originalContent ?? n.content } : n))
       toast.error("Error de conexión")
     } finally {
       setIsUpdatingNote(false)
@@ -146,13 +150,13 @@ export function ClientAppointmentCard({ appointment, shopId, onUpdate }: ClientA
         setLocalNotes(originalNotes)
         toast.error(result.error || "Error al eliminar nota")
       }
-    } catch (error) {
+    } catch {
       setLocalNotes(originalNotes)
       toast.error("Error de conexión")
     }
   }
 
-  const startEdit = (note: any) => {
+  const startEdit = (note: LocalNote) => {
     setEditingNoteId(note.id)
     setEditContent(note.content)
   }
@@ -257,7 +261,7 @@ export function ClientAppointmentCard({ appointment, shopId, onUpdate }: ClientA
             
             {localNotes.length > 0 ? (
               <div className="space-y-4">
-                {localNotes.map((note: any) => (
+                {localNotes.map((note) => (
                   <div 
                     key={note.id} 
                     className={cn(

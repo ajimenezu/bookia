@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation"
 import { ShopNavbar } from "@/components/shop/shop-navbar"
 import { ProfileHeader, AppointmentList } from "@/components/shop/profile-components"
 import { Metadata } from "next"
+import type { ServiceSnapshot } from "@/lib/appointment-pricing"
 
 interface PageProps {
   params: Promise<{ slug: string }>
@@ -57,7 +58,7 @@ export default async function ProfilePage({ params }: PageProps) {
   })
 
   const formattedAppointments = appointments.map(app => {
-    const bookedServices = app.serviceDetails as any[] | null
+    const bookedServices = app.serviceDetails as ServiceSnapshot[] | null
     const serviceName = bookedServices?.length 
       ? bookedServices.map(s => s.name).join(", ")
       : (app.services[0]?.name || app.service?.name || "Servicio")
@@ -85,7 +86,7 @@ export default async function ProfilePage({ params }: PageProps) {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <ShopNavbar 
-        shop={shop as any} 
+        shop={shop} 
         user={{ name: userData.name, email: userData.email }} 
         role={getShopRole(account, slug)}
         showScheduleButton={true} 

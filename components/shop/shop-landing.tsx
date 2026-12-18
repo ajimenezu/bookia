@@ -5,19 +5,19 @@ import Link from "next/link"
 import {
   MapPin,
   Phone,
-  Instagram,
-  Facebook,
   Clock,
   ChevronDown,
   Sparkles,
-  Star
 } from "lucide-react"
+import { Instagram, Facebook } from "@/components/icons/brand-icons"
 import { getTerminology } from "@/lib/dictionaries"
 import type { BusinessType } from "@/lib/dictionaries"
 import { ShopNavbar } from "./shop-navbar"
-import { getBusinessIcon } from "@/lib/business-icons"
 import { shortenAddress, cn } from "@/lib/utils"
 import { getPlatformUrl } from "@/lib/domain"
+import { formatPhone, getWhatsAppUrl } from "@/lib/phone"
+import { BusinessTypeIcon } from "@/components/icons/business-type-icon"
+import { formatPrice, formatDuration } from "@/lib/format"
 
 interface ServiceData {
   id: string
@@ -62,27 +62,12 @@ interface ShopLandingProps {
   role?: string | null
 }
 
-function formatPrice(price: number) {
-  return new Intl.NumberFormat("es-CR", { style: "currency", currency: "CRC" })
-    .format(price)
-    .replace("CRC", "₡")
-}
-
-function formatDuration(minutes: number) {
-  if (minutes < 60) return `${minutes} min`
-  const h = Math.floor(minutes / 60)
-  const m = minutes % 60
-  return m > 0 ? `${h}h ${m}min` : `${h}h`
-}
-
 export function ShopLanding({ shop, services, staff, user, role }: ShopLandingProps) {
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
   const [showAllServices, setShowAllServices] = useState(false)
   const INITIAL_SERVICES_COUNT = 9 // 3 rows of 3 on desktop
 
   const t = getTerminology(shop.businessType)
-  const BusinessIcon = getBusinessIcon(shop.businessType)
-
   const allCategories = Array.from(new Set(services.flatMap(s => s.categories || []))).sort()
   const filteredServices = selectedCategory 
     ? services.filter(s => s.categories?.includes(selectedCategory))
@@ -92,9 +77,7 @@ export function ShopLanding({ shop, services, staff, user, role }: ShopLandingPr
     ? filteredServices 
     : filteredServices.slice(0, INITIAL_SERVICES_COUNT)
 
-  const whatsappHref = shop.whatsappPhone
-    ? `https://wa.me/${shop.whatsappPhone.replace(/\D/g, "")}`
-    : null
+  const whatsappHref = getWhatsAppUrl(shop.whatsappPhone)
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -112,7 +95,7 @@ export function ShopLanding({ shop, services, staff, user, role }: ShopLandingPr
           <div className="flex flex-col items-center gap-8 text-center">
             {/* Premium Badge */}
             <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-5 py-2 text-xs font-black uppercase tracking-[0.2em] text-primary animate-in fade-in slide-in-from-top-4 duration-700">
-              <BusinessIcon className="h-3.5 w-3.5" />
+              <BusinessTypeIcon businessType={shop.businessType} className="h-3.5 w-3.5" />
               {t.businessName} de Excelencia
             </div>
 
@@ -292,7 +275,7 @@ export function ShopLanding({ shop, services, staff, user, role }: ShopLandingPr
               
               <div className="flex items-start justify-between">
                 <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary transition-all duration-500 group-hover:bg-primary group-hover:text-primary-foreground group-hover:rotate-12 group-hover:scale-110 shadow-inner">
-                  <BusinessIcon className="h-6 w-6" />
+                  <BusinessTypeIcon businessType={shop.businessType} className="h-6 w-6" />
                 </div>
                 <div className="text-right">
                   <p className="text-xs font-black uppercase tracking-widest text-muted-foreground/50 mb-1">Precio</p>
@@ -385,7 +368,7 @@ export function ShopLanding({ shop, services, staff, user, role }: ShopLandingPr
             <div className="flex flex-col items-center md:items-start gap-4">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20">
-                  <BusinessIcon className="h-5 w-5" />
+                  <BusinessTypeIcon businessType={shop.businessType} className="h-5 w-5" />
                 </div>
                 <span className="text-2xl font-black text-card-foreground tracking-tighter">{shop.name}</span>
               </div>
@@ -405,7 +388,7 @@ export function ShopLanding({ shop, services, staff, user, role }: ShopLandingPr
                     className="flex items-center gap-2 text-sm font-bold text-foreground hover:text-primary transition-colors"
                   >
                     <Phone className="h-4 w-4 text-primary" />
-                    {shop.whatsappPhone}
+                    {formatPhone(shop.whatsappPhone)}
                   </a>
                 )}
                 {shop.address && (

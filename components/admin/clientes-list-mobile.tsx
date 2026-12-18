@@ -3,12 +3,14 @@
 import { useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { ClientDetailSheet } from "./client-detail-sheet"
+import type { BusinessType, Terminology } from "@/lib/dictionaries"
+import type { ClientRow } from "./clientes-table"
 
 interface ClientesListMobileProps {
-  clients: any[]
+  clients: ClientRow[]
   shopId: string
-  businessType: string
-  terminology: any
+  businessType: BusinessType
+  terminology: Terminology
 }
 
 export function ClientesListMobile({ clients, shopId, businessType, terminology }: ClientesListMobileProps) {
@@ -25,7 +27,7 @@ export function ClientesListMobile({ clients, shopId, businessType, terminology 
   return (
     <>
       <div className="grid gap-4 md:hidden">
-        {clients.map((client: any) => (
+        {clients.map((client) => (
           <div 
             key={client.id} 
             className="rounded-[1.5rem] border border-border bg-card p-5 shadow-sm hover:shadow-md hover:border-primary/20 transition-all active:scale-[0.98] cursor-pointer group"

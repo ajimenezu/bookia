@@ -7,10 +7,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { updatePassword } from "./actions"
-import { useRouter } from "next/navigation"
+import { getErrorMessage } from "@/lib/utils"
 
 export default function ChangePasswordPage() {
-  const router = useRouter()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
@@ -27,11 +26,12 @@ export default function ChangePasswordPage() {
       if (result?.success) {
         setSuccess(true)
         setTimeout(() => {
-          router.push(result.redirectPath || "/admin")
+          // Cross-origin (apex → shop subdomain), so a full navigation
+          window.location.assign(result.redirectPath || "/")
         }, 1500)
       }
-    } catch (err: any) {
-      setError(err instanceof Error ? err.message : "Error al actualizar la contraseña")
+    } catch (err) {
+      setError(err instanceof Error ? getErrorMessage(err) : "Error al actualizar la contraseña")
       setLoading(false)
     }
   }
@@ -71,7 +71,8 @@ export default function ChangePasswordPage() {
                     id="password"
                     name="password"
                     type="password"
-                    placeholder="••••••••"
+                    placeholder="Nueva contraseña"
+                    autoComplete="new-password"
                     required
                     disabled={loading || success}
                     className="pl-10 bg-background/50 border-border focus:ring-primary"
@@ -86,7 +87,8 @@ export default function ChangePasswordPage() {
                     id="confirmPassword"
                     name="confirmPassword"
                     type="password"
-                    placeholder="••••••••"
+                    placeholder="Repite la contraseña"
+                    autoComplete="new-password"
                     required
                     disabled={loading || success}
                     className="pl-10 bg-background/50 border-border focus:ring-primary"

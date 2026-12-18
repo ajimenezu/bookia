@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useTransition } from "react"
+import { useCallback, useEffect, useRef, useState, useTransition } from "react"
 import {
   Dialog,
   DialogContent,
@@ -15,11 +15,12 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Plus, Trash2, Clock, CalendarDays, Loader2, Calendar as CalendarIcon, ChevronDown } from "lucide-react"
-import { updateStaffSchedule, addStaffTimeOff, deleteStaffTimeOff } from "@/app/[slug]/admin/staff/actions"
+import { Plus, Trash2, Clock, CalendarDays, Loader2, Calendar as CalendarIcon, ChevronDown, AlertTriangle } from "lucide-react"
+import { updateStaffSchedule, addStaffTimeOff, deleteStaffTimeOff, getStaffTimeOffPage } from "@/app/[slug]/admin/staff/actions"
+import { TIME_OFF_PAGE_SIZE, timeOffLabel } from "@/lib/time-off"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
-import { cn } from "@/lib/utils"
+import { cn, getErrorMessage } from "@/lib/utils"
 import {
   Select,
   SelectContent,
@@ -36,6 +37,7 @@ import {
 import { format } from "date-fns"
 import { es } from "date-fns/locale"
 import { TimeSelect } from "@/components/ui/time-select"
+import type { StaffTimeOff } from "@prisma/client"
 
 
 function DatePicker({
@@ -74,7 +76,7 @@ function DatePicker({
             selected={date}
             onSelect={onSelect}
             disabled={(d) => (minDate ? d < minDate : false)}
-            initialFocus
+            autoFocus
             locale={es}
           />
         </PopoverContent>
@@ -94,6 +96,15 @@ interface DaySchedule {
   closeTime: string | null
   isOpen: boolean
   breaks: Break[]
+  status?: string
+}
+
+/** The shop's business hours for one weekday (Configuración > Horario del Negocio). */
+export interface ShopDayHours {
+  dayOfWeek: number
+  openTime: string
+  closeTime: string
+  isOpen: boolean
 }
 
 interface StaffScheduleDialogProps {
@@ -101,9 +112,14 @@ interface StaffScheduleDialogProps {
   staffId: string
   staffName: string
   initialSchedules: DaySchedule[]
-  initialTimeOff: any[]
+  /** Used for days with no saved staff schedule (availability falls back to these). */
+  shopSchedules: ShopDayHours[]
+  /** First page of the time-off history, newest first; up to `TIME_OFF_PAGE_SIZE + 1` rows. */
+  initialTimeOff: StaffTimeOff[]
   isOwner: boolean
 }
+
+const SCROLL_AREA = "flex-1 min-h-0 overflow-y-auto space-y-6 pt-4 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-muted-foreground/20 [&::-webkit-scrollbar-thumb]:rounded-full"
 
 const DAYS = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"]
 
@@ -112,13 +128,22 @@ export function StaffScheduleDialog({
   staffId,
   staffName,
   initialSchedules,
+  shopSchedules,
   initialTimeOff,
   isOwner
 }: StaffScheduleDialogProps) {
   const defaultSchedules = DAYS.map((_, i) => {
     const existing = initialSchedules.find(s => s.dayOfWeek === i)
-    return existing || { dayOfWeek: i, openTime: "08:00", closeTime: "17:00", isOpen: true, breaks: [] }
+    if (existing) return existing
+    // Nothing saved for this day: show what availability actually uses (the shop's hours),
+    // not made-up defaults.
+    const shopDay = shopSchedules.find(s => s.dayOfWeek === i)
+    return shopDay
+      ? { dayOfWeek: i, openTime: shopDay.openTime, closeTime: shopDay.closeTime, isOpen: shopDay.isOpen, breaks: [] }
+      : { dayOfWeek: i, openTime: "08:00", closeTime: "17:00", isOpen: false, breaks: [] }
   })
+  const hasUnsavedDays = DAYS.some((_, i) => !initialSchedules.some(s => s.dayOfWeek === i))
+  const hasPendingDays = initialSchedules.some(s => s.status === "PENDING")
 
   const [schedules, setSchedules] = useState<DaySchedule[]>(defaultSchedules)
   const [isPending, startTransition] = useTransition()
@@ -127,8 +152,47 @@ export function StaffScheduleDialog({
   const isScheduleDirty = JSON.stringify(schedules) !== JSON.stringify(defaultSchedules)
 
   // Time Off State
-  const [timeOffList, setTimeOffList] = useState<any[]>(initialTimeOff)
-  const [showAllTimeOff, setShowAllTimeOff] = useState(false)
+  // History, newest first. Pages beyond the first load as the list scrolls.
+  const [timeOffList, setTimeOffList] = useState<StaffTimeOff[]>(initialTimeOff.slice(0, TIME_OFF_PAGE_SIZE))
+  const [hasMoreTimeOff, setHasMoreTimeOff] = useState(initialTimeOff.length > TIME_OFF_PAGE_SIZE)
+  const [isLoadingTimeOff, setIsLoadingTimeOff] = useState(false)
+  // Callback refs (state), not useRef: the list only exists while the dialog is open on the
+  // "Ausencias" tab, so the observer must be (re)attached whenever these elements mount.
+  const [historyEl, setHistoryEl] = useState<HTMLDivElement | null>(null)
+  const [historyEndEl, setHistoryEndEl] = useState<HTMLDivElement | null>(null)
+  const loadingTimeOffRef = useRef(false)
+
+  const loadMoreTimeOff = useCallback(async () => {
+    const last = timeOffList[timeOffList.length - 1]
+    if (!last || !hasMoreTimeOff || loadingTimeOffRef.current) return
+    loadingTimeOffRef.current = true
+    setIsLoadingTimeOff(true)
+    try {
+      const page = await getStaffTimeOffPage(shopId, staffId, {
+        startDate: new Date(last.startDate).toISOString(),
+        id: last.id
+      })
+      setTimeOffList(prev => [...prev, ...page.items.filter(t => !prev.some(p => p.id === t.id))])
+      setHasMoreTimeOff(page.hasMore)
+    } catch (e) {
+      toast.error(getErrorMessage(e, "Error al cargar el historial"))
+      setHasMoreTimeOff(false)
+    } finally {
+      loadingTimeOffRef.current = false
+      setIsLoadingTimeOff(false)
+    }
+  }, [timeOffList, hasMoreTimeOff, shopId, staffId])
+
+  useEffect(() => {
+    if (!historyEl || !historyEndEl || !hasMoreTimeOff || isLoadingTimeOff) return
+    // Re-created after each page loads, so it fires again if the spinner is still in view.
+    const observer = new IntersectionObserver(
+      entries => { if (entries[0].isIntersecting) loadMoreTimeOff() },
+      { root: historyEl, rootMargin: "80px" }
+    )
+    observer.observe(historyEndEl)
+    return () => observer.disconnect()
+  }, [historyEl, historyEndEl, loadMoreTimeOff, hasMoreTimeOff, isLoadingTimeOff])
   const [timeOffData, setTimeOffData] = useState({
     startDate: new Date(),
     endDate: new Date(),
@@ -140,7 +204,7 @@ export function StaffScheduleDialog({
   })
   const [isTimeOffDirty, setIsTimeOffDirty] = useState(false)
 
-  const isValidDate = (d: any) => d instanceof Date && !isNaN(d.getTime())
+  const isValidDate = (d: unknown): d is Date => d instanceof Date && !isNaN(d.getTime())
   const isTimeOffValid =
     isValidDate(timeOffData.startDate) &&
     isValidDate(timeOffData.endDate) &&
@@ -152,8 +216,8 @@ export function StaffScheduleDialog({
       try {
         await updateStaffSchedule(shopId, staffId, schedules)
         toast.success(isOwner ? "Horario actualizado y aprobado" : "Horario enviado para aprobación")
-      } catch (e: any) {
-        toast.error(e.message)
+      } catch (e) {
+        toast.error(getErrorMessage(e))
       }
     })
   }
@@ -169,12 +233,22 @@ export function StaffScheduleDialog({
           endTime: timeOffData.isFullDay ? null : (timeOffData.endTime || null)
         })
         if (res?.timeOff) {
-          setTimeOffList(prev => [res.timeOff, ...prev])
+          const added = res.timeOff
+          setTimeOffList(prev => {
+            // Keep newest-first order. If it sorts after everything loaded while older pages
+            // remain, leave it out: it arrives with the page it belongs to.
+            const isAfter = (a: StaffTimeOff, b: StaffTimeOff) =>
+              new Date(a.startDate).getTime() < new Date(b.startDate).getTime() ||
+              (new Date(a.startDate).getTime() === new Date(b.startDate).getTime() && a.id < b.id)
+            const index = prev.findIndex(t => isAfter(t, added))
+            if (index === -1) return hasMoreTimeOff ? prev : [...prev, added]
+            return [...prev.slice(0, index), added, ...prev.slice(index)]
+          })
         }
         toast.success(isOwner ? "Tiempo libre registrado" : "Solicitud de tiempo libre enviada")
         setIsTimeOffDirty(false)
-      } catch (e: any) {
-        toast.error(e.message)
+      } catch (e) {
+        toast.error(getErrorMessage(e))
       }
     })
   }
@@ -183,10 +257,21 @@ export function StaffScheduleDialog({
     startTransition(async () => {
       try {
         await deleteStaffTimeOff(shopId, timeOffId)
-        setTimeOffList(prev => prev.filter(t => t.id !== timeOffId))
+        const deleted = timeOffList.find(t => t.id === timeOffId)
+        const remaining = timeOffList.filter(t => t.id !== timeOffId)
+        setTimeOffList(remaining)
+        // Emptied the loaded rows while older ones remain: fetch the next page right away.
+        if (remaining.length === 0 && hasMoreTimeOff && deleted) {
+          const page = await getStaffTimeOffPage(shopId, staffId, {
+            startDate: new Date(deleted.startDate).toISOString(),
+            id: deleted.id
+          })
+          setTimeOffList(page.items)
+          setHasMoreTimeOff(page.hasMore)
+        }
         toast.success("Ausencia eliminada y día desbloqueado")
-      } catch (e: any) {
-        toast.error(e.message || "Error al eliminar la ausencia")
+      } catch (e) {
+        toast.error(getErrorMessage(e, "Error al eliminar la ausencia"))
       }
     })
   }
@@ -226,9 +311,9 @@ export function StaffScheduleDialog({
       </DialogTrigger>
       <DialogContent 
         onInteractOutside={(e) => e.preventDefault()}
-        className="max-w-2xl max-h-[90vh] overflow-y-auto p-0 gap-0 border-border bg-background shadow-2xl [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-muted-foreground/20 [&::-webkit-scrollbar-thumb]:border-none [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-muted-foreground/40 transition-colors"
+        className="max-w-2xl max-h-[90vh] flex flex-col overflow-hidden p-0 gap-0 border-border bg-background shadow-2xl"
       >
-        <div className="p-6 sm:p-10 pb-0">
+        <div className="shrink-0 p-6 sm:p-10 pb-0">
           <DialogHeader>
             <DialogTitle>Horario de {staffName}</DialogTitle>
             <DialogDescription>
@@ -246,12 +331,31 @@ export function StaffScheduleDialog({
             </TabsList>
           </div>
 
-          <TabsContent value="weekly" className="space-y-6 pt-4 flex-1 overflow-y-auto">
+          {/* Only the day list scrolls; the save button stays visible below it. */}
+          <TabsContent value="weekly" className="flex-1 min-h-0 flex flex-col">
+            <div className={SCROLL_AREA}>
             <div className="px-6 sm:px-10">
               <div className="p-3.5 rounded-xl border border-primary/20 bg-primary/5 text-xs text-muted-foreground flex items-center gap-2.5">
                 <Clock className="h-4 w-4 text-primary shrink-0" />
                 <span>Para que un día esté disponible para reservas, asegúrate de que también esté habilitado en <strong>Configuración &gt; Horario del Negocio</strong>.</span>
               </div>
+              {hasUnsavedDays && (
+                <div className="mt-3 p-3.5 rounded-xl border border-amber-500/20 bg-amber-500/10 text-xs text-foreground flex items-center gap-2.5">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span>
+                    {initialSchedules.length === 0
+                      ? <><strong>{staffName}</strong> aún no tiene un horario guardado.</>
+                      : <>Algunos días aún no tienen horario guardado.</>}
+                    {" "}Mientras tanto se usa el horario del negocio, que es el que ves aquí. Ajústalo y guárdalo.
+                  </span>
+                </div>
+              )}
+              {hasPendingDays && (
+                <div className="mt-3 p-3.5 rounded-xl border border-amber-500/20 bg-amber-500/10 text-xs text-foreground flex items-center gap-2.5">
+                  <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                  <span>Hay cambios pendientes de aprobación. Hasta que se aprueben, esos días usan el horario del negocio.</span>
+                </div>
+              )}
             </div>
             <div className="space-y-4 px-6 sm:px-10 pb-20">
               {schedules.map((day, idx) => (
@@ -349,10 +453,11 @@ export function StaffScheduleDialog({
                 </div>
               ))}
             </div>
-            <DialogFooter className="sticky bottom-0 bg-background/95 backdrop-blur-md px-6 py-5 sm:px-10 border-t border-border z-10 shadow-2xl">
+            </div>
+            <DialogFooter className="shrink-0 bg-background px-6 py-5 sm:px-10 border-t border-border">
               <Button 
                 onClick={handleSaveWeekly} 
-                disabled={isPending || !isScheduleDirty} 
+                disabled={isPending || (!isScheduleDirty && !hasUnsavedDays)} 
                 className="w-full font-black uppercase tracking-widest text-xs h-12 shadow-lg shadow-primary/20 active:scale-[0.98] transition-all rounded-xl"
               >
                 {isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -361,7 +466,7 @@ export function StaffScheduleDialog({
             </DialogFooter>
           </TabsContent>
 
-          <TabsContent value="timeoff" className="space-y-6 pt-4 px-6 sm:px-10 pb-10">
+          <TabsContent value="timeoff" className={cn(SCROLL_AREA, "px-6 sm:px-10 pb-10")}>
             <div className="rounded-xl border border-border p-5 space-y-5 bg-muted/20 backdrop-blur-sm shadow-sm">
               <h3 className="font-bold text-sm flex items-center gap-2 text-primary">
                 <CalendarDays className="h-4 w-4" /> Solicitar Nueva Ausencia
@@ -460,13 +565,16 @@ export function StaffScheduleDialog({
                   No hay ausencias registradas
                 </p>
               ) : (
-                <div className="space-y-2">
-                  {(showAllTimeOff ? timeOffList : timeOffList.slice(0, 5)).map((to, i) => (
+                <div
+                  ref={setHistoryEl}
+                  className="max-h-80 overflow-y-auto overscroll-contain space-y-2 pr-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-thumb]:bg-muted-foreground/20 [&::-webkit-scrollbar-thumb]:rounded-full"
+                >
+                  {timeOffList.map((to, i) => (
                     <div key={to.id || i} className="flex items-center justify-between p-3 rounded-lg border border-border/50 bg-background/30 backdrop-blur-sm text-xs shadow-sm hover:border-primary/30 transition-colors">
                       <div className="space-y-0.5">
                         <p className="font-bold">{format(new Date(to.startDate), "dd MMM yyyy", { locale: es })} — {format(new Date(to.endDate), "dd MMM yyyy", { locale: es })}</p>
                         <p className="text-muted-foreground">
-                          {to.type} {to.startTime && to.endTime ? `(${to.startTime} - ${to.endTime})` : "(Todo el día)"} {to.note && `• ${to.note}`}
+                          {timeOffLabel(to.type)} {to.startTime && to.endTime ? `(${to.startTime} - ${to.endTime})` : "(Todo el día)"} {to.note && `• ${to.note}`}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
@@ -486,13 +594,10 @@ export function StaffScheduleDialog({
                       </div>
                     </div>
                   ))}
-                  {timeOffList.length > 5 && (
-                    <button
-                      onClick={() => setShowAllTimeOff(prev => !prev)}
-                      className="w-full text-center text-xs text-primary font-semibold py-2 rounded-lg hover:bg-primary/5 transition-colors"
-                    >
-                      {showAllTimeOff ? `Ver menos` : `Ver ${timeOffList.length - 5} más`}
-                    </button>
+                  {hasMoreTimeOff && (
+                    <div ref={setHistoryEndEl} className="flex justify-center py-2">
+                      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+                    </div>
                   )}
                 </div>
               )}

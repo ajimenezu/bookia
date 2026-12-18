@@ -22,10 +22,10 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { cn } from "@/lib/utils"
+import { getErrorMessage } from "@/lib/utils"
 
 const bugReportSchema = z.object({
-  url: z.string().min(1, "La URL es requerida"),
+  url: z.string().trim().min(1, "La URL es requerida"),
   title: z.string().min(3, "El título debe tener al menos 3 caracteres"),
   description: z.string().min(10, "La descripción debe tener al menos 10 caracteres"),
 })
@@ -37,6 +37,7 @@ export function ReportBugModal({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [files, setFiles] = useState<File[]>([])
+  const [submitError, setSubmitError] = useState<string | null>(null)
   
   const form = useForm<BugReportValues>({
     resolver: zodResolver(bugReportSchema),
@@ -49,7 +50,9 @@ export function ReportBugModal({ children }: { children: React.ReactNode }) {
 
   // Whenever modal opens, make sure URL is fresh
   const handleOpenChange = (newOpen: boolean) => {
+    if (isSubmitting) return
     setOpen(newOpen)
+    setSubmitError(null)
     if (newOpen) {
       form.setValue("url", typeof window !== "undefined" ? window.location.href : pathname)
     } else {
@@ -76,6 +79,7 @@ export function ReportBugModal({ children }: { children: React.ReactNode }) {
 
   const onSubmit = async (data: BugReportValues) => {
     setIsSubmitting(true)
+    setSubmitError(null)
     try {
       const supabase = createClient()
       const imageUrls: string[] = []
@@ -83,9 +87,9 @@ export function ReportBugModal({ children }: { children: React.ReactNode }) {
       // Upload files
       for (const file of files) {
         const fileExt = file.name.split('.').pop()
-        const fileName = `${Math.random().toString(36).substring(2, 15)}_${Date.now()}.${fileExt}`
+        const fileName = `${crypto.randomUUID()}.${fileExt}`
         
-        const { data: uploadData, error: uploadError } = await supabase.storage
+        const { error: uploadError } = await supabase.storage
           .from("bug-reports")
           .upload(fileName, file, { cacheControl: "3600", upsert: false })
 
@@ -118,32 +122,37 @@ export function ReportBugModal({ children }: { children: React.ReactNode }) {
         })
       })
 
+      const responseBody = await res.json().catch(() => ({}))
       if (!res.ok) {
-        const errorData = await res.json()
-        if (errorData.details) {
-          console.error("Backend validation details:", errorData.details)
-          const fieldErrors = Object.entries(errorData.details)
-            .filter(([key]) => key !== "_errors")
-            .map(([key, value]: [string, any]) => {
-              const errors = value?._errors || []
-              return `${key}: ${errors.join(", ")}`
-            })
-            .filter(err => err.length > (err.indexOf(':') + 2)) // Only keep if there are actual errors after colon
+        if (responseBody.details) {
+          console.error("Backend validation details:", responseBody.details)
+          // Shape: { fieldName: ["message", ...] } (z.flattenError on the server)
+          const details = responseBody.details as Record<string, string[] | undefined>
+          const fieldErrors = Object.entries(details)
+            .filter(([, errors]) => errors && errors.length > 0)
+            .map(([key, errors]) => `${key}: ${errors!.join(", ")}`)
             .join("\n")
 
           if (fieldErrors) {
             throw new Error(`Datos inválidos en: ${fieldErrors}`)
           }
         }
-        throw new Error(errorData.error || "Error al enviar el reporte")
+        throw new Error(responseBody.error || "Error al enviar el reporte")
       }
 
-      toast.success("Reporte enviado con éxito. ¡Gracias por tu feedback!")
+      const issueUrl: string | undefined = responseBody.issueUrl
+      toast.success("Reporte enviado. ¡Gracias por tu feedback!", {
+        duration: 8000,
+        ...(issueUrl ? { action: { label: "Ver reporte", onClick: () => window.open(issueUrl, "_blank", "noopener") } } : {}),
+      })
       setOpen(false)
       form.reset()
       setFiles([])
-    } catch (error: any) {
-      toast.error(error.message || "Ocurrió un error inesperado")
+    } catch (error) {
+      const message = getErrorMessage(error, "Ocurrió un error inesperado")
+      console.error("[report-bug] submit failed:", error)
+      setSubmitError(message)
+      toast.error(message)
     } finally {
       setIsSubmitting(false)
     }
@@ -171,9 +180,11 @@ export function ReportBugModal({ children }: { children: React.ReactNode }) {
               <Label htmlFor="url">URL de la página</Label>
               <Input 
                 id="url" 
-                {...form.register("url")} 
-                readOnly
+                {...form.register("url")}
               />
+              <p className="text-xs text-muted-foreground">
+                Si el problema ocurrió en otra página, pega aquí su URL.
+              </p>
               <p className="text-sm text-destructive min-h-[20px]">
                 {form.formState.errors.url ? form.formState.errors.url.message : ""}
               </p>
@@ -241,6 +252,12 @@ export function ReportBugModal({ children }: { children: React.ReactNode }) {
               )}
             </div>
           </div>
+
+          {submitError && (
+            <div role="alert" className="mb-4 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive whitespace-pre-line">
+              No se pudo enviar el reporte: {submitError}
+            </div>
+          )}
 
           <DialogFooter>
             <Button 

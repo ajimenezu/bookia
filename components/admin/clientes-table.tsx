@@ -3,12 +3,23 @@
 import { useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { ClientDetailSheet } from "./client-detail-sheet"
+import type { BusinessType, Terminology } from "@/lib/dictionaries"
+
+/** One row in the clients list (built server-side in `clientes-content` and `getClients`). */
+export interface ClientRow {
+  id: string
+  name: string
+  phone: string
+  visits: number
+  totalSpent: string
+  lastVisit: string
+}
 
 interface ClientesTableProps {
-  clients: any[]
+  clients: ClientRow[]
   shopId: string
-  businessType: string
-  terminology: any
+  businessType: BusinessType
+  terminology: Terminology
 }
 
 export function ClientesTable({ clients, shopId, businessType, terminology }: ClientesTableProps) {
@@ -37,7 +48,7 @@ export function ClientesTable({ clients, shopId, businessType, terminology }: Cl
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {clients.map((client: any) => (
+              {clients.map((client) => (
                 <tr 
                   key={client.id} 
                   className="transition-all hover:bg-primary/[0.03] cursor-pointer group"

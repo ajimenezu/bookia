@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache"
 import prisma from "@/lib/prisma"
 import { requireAdmin } from "@/lib/auth-utils"
 import { z } from "zod"
+import { getErrorMessage } from "@/lib/utils"
 
 const serviceSchema = z.object({
   name: z.string().min(1, "El nombre es obligatorio"),
@@ -51,7 +52,7 @@ export async function createService(formData: FormData) {
 
     const validated = serviceSchema.safeParse(rawData)
     if (!validated.success) {
-      return { success: false, error: validated.error.errors[0].message }
+      return { success: false, error: validated.error.issues[0].message }
     }
 
     await prisma.service.create({
@@ -77,9 +78,9 @@ export async function createService(formData: FormData) {
 
     revalidatePath("/", "layout")
     return { success: true }
-  } catch (error: any) {
+  } catch (error) {
     console.error("CREATE_SERVICE_ERROR:", error)
-    return { success: false, error: error.message || "Error al crear el servicio" }
+    return { success: false, error: getErrorMessage(error, "Error al crear el servicio") }
   }
 }
 
@@ -104,7 +105,7 @@ export async function updateService(formData: FormData) {
 
     const validated = serviceSchema.safeParse(rawData)
     if (!validated.success) {
-      return { success: false, error: validated.error.errors[0].message }
+      return { success: false, error: validated.error.issues[0].message }
     }
 
     await prisma.service.update({
@@ -130,9 +131,9 @@ export async function updateService(formData: FormData) {
 
     revalidatePath("/", "layout")
     return { success: true }
-  } catch (error: any) {
+  } catch (error) {
     console.error("UPDATE_SERVICE_ERROR:", error)
-    return { success: false, error: error.message || "Error al actualizar el servicio" }
+    return { success: false, error: getErrorMessage(error, "Error al actualizar el servicio") }
   }
 }
 
@@ -148,9 +149,9 @@ export async function deleteService(serviceId: string) {
 
     revalidatePath("/", "layout")
     return { success: true }
-  } catch (error: any) {
+  } catch (error) {
     console.error("DELETE_SERVICE_ERROR:", error)
-    return { success: false, error: error.message || "Error al eliminar el servicio" }
+    return { success: false, error: getErrorMessage(error, "Error al eliminar el servicio") }
   }
 }
 

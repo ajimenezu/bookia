@@ -3,7 +3,7 @@ import prisma from "@/lib/prisma"
 import { redirect } from "next/navigation"
 import { cache } from "react"
 import { getShopById } from "@/lib/shop"
-import { Role } from "@prisma/client"
+import { Role, BusinessType, type Prisma } from "@prisma/client"
 
 export interface MembershipWithShop {
   role: Role
@@ -20,6 +20,11 @@ export interface UserWithMemberships {
   needsPasswordChange?: boolean
   memberships?: MembershipWithShop[]
 }
+
+type MembershipWithFullShop = Prisma.ShopMemberGetPayload<{ include: { shop: true } }>
+
+/** Return type of `getAdminUser` (non-null). */
+export type AdminAccount = NonNullable<Awaited<ReturnType<typeof getAdminUser>>>
 
 /**
  * Gets the current authenticated user and their metadata.
@@ -42,7 +47,7 @@ export const getAdminUser = cache(async () => {
     }
   })
   
-  const memberships = dbUser?.memberships || []
+  const memberships: MembershipWithFullShop[] = dbUser?.memberships || []
   const isSuperAdmin = memberships.some(m => m.role === "SUPER_ADMIN")
 
   // Try to get data from JWT Custom Claims (fastest)
@@ -69,18 +74,17 @@ export const getAdminUser = cache(async () => {
 /**
  * Gets the specific role for a user in a given shop context.
  */
-export function getShopRole(account: any, shopIdOrSlug: string): Role | "CUSTOMER" {
+export function getShopRole(account: AdminAccount | null, shopIdOrSlug: string): Role {
   if (!account) return "CUSTOMER"
   
   // Super Admin has global privileges
   if (account.role === "SUPER_ADMIN") return "SUPER_ADMIN"
   
-  const memberships = account.memberships || []
-  const membership = memberships.find((m: any) => 
+  const membership = account.memberships.find(m =>
     m.shopId === shopIdOrSlug || m.shop?.slug === shopIdOrSlug
   )
-  
-  return (membership?.role as Role) || "CUSTOMER"
+
+  return membership?.role || "CUSTOMER"
 }
 
 /**
@@ -103,24 +107,24 @@ export async function requireAdmin(targetShopId?: string, loginRedirect?: string
 
     return {
       user: account.user,
-      role: "SUPER_ADMIN",
+      role: Role.SUPER_ADMIN,
       shopId: targetShopId || "ALL",
-      businessType: (shop as any)?.businessType || "BARBERIA" as const,
+      businessType: shop?.businessType ?? BusinessType.BARBERIA,
       isSuperAdmin: true
     }
   }
 
   // Regular Admin checks
-  const memberships = (account as any).memberships || []
-  
-  let activeMembership
+  const memberships = account.memberships
+
+  let activeMembership: MembershipWithFullShop | undefined
   if (targetShopId) {
-    activeMembership = memberships.find((m: any) => m.shopId === targetShopId)
+    activeMembership = memberships.find(m => m.shopId === targetShopId)
     if (!activeMembership || (activeMembership.role !== "OWNER" && activeMembership.role !== "STAFF")) {
       redirect(loginRedirect ?? "/login")
     }
   } else {
-    activeMembership = memberships.find((m: any) => m.role === "OWNER" || m.role === "STAFF")
+    activeMembership = memberships.find(m => m.role === "OWNER" || m.role === "STAFF")
     if (!activeMembership) {
       redirect(loginRedirect ?? "/login")
     }
@@ -132,7 +136,7 @@ export async function requireAdmin(targetShopId?: string, loginRedirect?: string
     user: account.user,
     role: activeMembership.role,
     shopId: activeMembership.shopId,
-    businessType: (shop as any)?.businessType || "BARBERIA" as const,
+    businessType: shop?.businessType ?? BusinessType.BARBERIA,
     isSuperAdmin: false
   }
 }
@@ -146,8 +150,11 @@ export async function getRedirectPath(
 ): Promise<string> {
   // Paths are root-relative: auth happens on the shop's own subdomain, so the
   // current host already scopes the shop. `currentShopSlug` is the host's shop.
+  // Forced password change (invited staff with a temporary password). On a shop subdomain,
+  // use the shop's own page: the apex `/admin/perfil/...` route would be rewritten to
+  // `/<slug>/admin/perfil/...`, which doesn't exist.
   if (dbUser.needsPasswordChange) {
-    return "/admin/perfil/cambiar-password"
+    return currentShopSlug ? "/update-password" : "/admin/perfil/cambiar-password"
   }
 
   const memberships = dbUser.memberships || []

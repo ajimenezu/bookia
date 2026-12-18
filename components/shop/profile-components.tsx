@@ -7,7 +7,7 @@ import {
   Phone, 
   Calendar, 
   Clock, 
-  MapPin, 
+  
   AlertCircle,
   CheckCircle2,
   XCircle,
@@ -19,7 +19,6 @@ import {
 import { AppointmentStatus } from "@prisma/client"
 import Link from "next/link"
 import { cancelAppointmentByCustomer } from "@/app/[slug]/profile/actions"
-import { getBusinessIcon } from "@/lib/business-icons"
 import { BusinessType } from "@/lib/dictionaries"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
@@ -35,6 +34,8 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
+import { BusinessTypeIcon } from "@/components/icons/business-type-icon"
+import { formatPrice } from "@/lib/format"
 
 interface UserData {
   name: string | null
@@ -68,7 +69,7 @@ export function ProfileHeader({ user, shopSlug }: { user: UserData, shopSlug: st
         <div className="flex-1 text-center md:text-left space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <h1 className="text-4xl font-black tracking-tight text-foreground">{user.name || "Usuario"}</h1>
-            <EditProfileModal user={user as any} shopSlug={shopSlug} />
+            <EditProfileModal user={user} shopSlug={shopSlug} />
           </div>
           <div className="flex flex-wrap justify-center md:justify-start gap-6 text-muted-foreground font-medium">
             <div className="flex items-center gap-2">
@@ -141,15 +142,12 @@ export function AppointmentCard({ appointment, currentShopSlug }: { appointment:
       timeZone: "UTC"
     }).format(new Date(date))
   }
-
-  const BusinessIcon = getBusinessIcon(appointment.businessType)
-
   return (
     <div className="group relative flex flex-col gap-6 rounded-[2rem] border border-border bg-card p-6 transition-all hover:border-primary/40 hover:shadow-2xl hover:-translate-y-1 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.2em] text-primary">
-            <BusinessIcon className="h-3 w-3" />
+            <BusinessTypeIcon businessType={appointment.businessType} className="h-3 w-3" />
             {appointment.shopName}
           </div>
           <h3 className="text-xl font-black text-foreground">{appointment.serviceName}</h3>
@@ -185,7 +183,7 @@ export function AppointmentCard({ appointment, currentShopSlug }: { appointment:
       <div className="flex items-center justify-between pt-2">
         {appointment.price && (
           <div className="text-lg font-black text-primary">
-            {new Intl.NumberFormat("es-CR", { style: "currency", currency: "CRC" }).format(appointment.price).replace("CRC", "₡")}
+            {formatPrice(appointment.price)}
           </div>
         )}
         
@@ -229,7 +227,7 @@ export function AppointmentCard({ appointment, currentShopSlug }: { appointment:
           )}
           
           <Link
-            href={`/${appointment.shopSlug}/schedule?rescheduleId=${appointment.id}`}
+            href={`/schedule?rescheduleId=${appointment.id}`}
             className="flex h-10 items-center justify-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-4 text-xs font-black uppercase tracking-widest text-primary transition-all hover:bg-primary hover:text-primary-foreground"
           >
             <RotateCcw className="h-4 w-4" />
@@ -237,7 +235,7 @@ export function AppointmentCard({ appointment, currentShopSlug }: { appointment:
           </Link>
           
           <Link
-            href={`/${appointment.shopSlug}`}
+            href="/"
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-muted/20 text-muted-foreground transition-all hover:bg-muted hover:text-foreground"
             title="Ir al negocio"
           >

@@ -5,13 +5,15 @@ import { ClientesTable } from "./clientes-table"
 import { ClientesListMobile } from "./clientes-list-mobile"
 import { getClients } from "@/app/[slug]/admin/clientes/actions"
 import { Loader2 } from "lucide-react"
+import type { BusinessType, Terminology } from "@/lib/dictionaries"
+import type { ClientRow } from "./clientes-table"
 
 interface ClientesInfiniteListProps {
-  initialClients: any[]
+  initialClients: ClientRow[]
   shopId: string
-  businessType: string
+  businessType: BusinessType
   q?: string
-  terminology: any
+  terminology: Terminology
 }
 
 export function ClientesInfiniteList({ 
@@ -27,12 +29,14 @@ export function ClientesInfiniteList({
   const [isLoading, setIsLoading] = useState(false)
   const observerTarget = useRef<HTMLDivElement>(null)
 
-  // Reset state when search query changes
-  useEffect(() => {
+  // Reset state when the server sends a new first page (e.g. the search query changed)
+  const [prevInitialClients, setPrevInitialClients] = useState(initialClients)
+  if (prevInitialClients !== initialClients) {
+    setPrevInitialClients(initialClients)
     setClients(initialClients)
     setPage(1)
     setHasMore(initialClients.length === 10)
-  }, [initialClients])
+  }
 
   const loadMore = useCallback(async () => {
     if (isLoading || !hasMore) return

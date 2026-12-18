@@ -25,7 +25,7 @@ export default async function ShopUpdatePasswordPage({ params }: PageProps) {
       slug={slug}
       shopName={shop.name}
       businessType={shop.businessType}
-      logoUrl={(shop as any).logoUrl ?? null}
+      logoUrl={shop.logoUrl ?? null}
     />
   )
 }

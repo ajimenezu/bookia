@@ -4,48 +4,6 @@ import { toCRDate, fromCRDate } from "./date-utils"
 
 
 /**
- * Calculates the total price of an appointment handling historical snapshots and multiple services.
- * Priority: 
- * 1. priceAtBooking (Snapshotted total)
- * 2. serviceDetails JSON (Historical service names/prices)
- * 3. services array (Current relations)
- * 4. service object (Legacy single service)
- */
-export function calculateAppointmentPrice(appointment: any): number {
-  if (appointment.priceAtBooking !== null && appointment.priceAtBooking !== undefined) {
-    return appointment.priceAtBooking
-  }
-
-  // Handle serviceDetails snapshot (JSON array of {id, name, price})
-  if (appointment.serviceDetails && Array.isArray(appointment.serviceDetails)) {
-    return appointment.serviceDetails.reduce((acc: number, s: any) => acc + (s.price || 0), 0)
-  }
-
-  // Handle current services relationship
-  if (appointment.services && Array.isArray(appointment.services) && appointment.services.length > 0) {
-    return appointment.services.reduce((acc: number, s: any) => acc + (s.price || 0), 0)
-  }
-
-  // Fallback to legacy single service
-  return appointment.service?.price || 0
-}
-
-/**
- * Formats the services name string handling snapshots and relations.
- */
-export function getAppointmentServicesName(appointment: any): string {
-  if (appointment.serviceDetails && Array.isArray(appointment.serviceDetails)) {
-    return appointment.serviceDetails.map((s: any) => s.name).join(", ")
-  }
-
-  if (appointment.services && Array.isArray(appointment.services) && appointment.services.length > 0) {
-    return appointment.services.map((s: any) => s.name).join(", ")
-  }
-
-  return appointment.service?.name || "Servicio no especificado"
-}
-
-/**
  * Fetches appointments within a date range for a specific shop.
  */
 export async function getAppointmentsInRange(
@@ -112,4 +70,16 @@ export async function getAppointmentsData(shopId: string) {
   ])
 
   return { todayAppointments, monthCount }
+}
+
+/** An appointment as returned by `getAppointmentsInRange` (with services, staff, customer, notes). */
+export type AppointmentWithDetails = Awaited<ReturnType<typeof getAppointmentsInRange>>[number]
+
+/** A note on an appointment, including its author's display fields. */
+export type AppointmentNoteWithAuthor = AppointmentWithDetails["notes"][number]
+
+/** A persisted note, or an optimistic placeholder shown in the UI while the save is in flight. */
+export type LocalNote = Pick<AppointmentNoteWithAuthor, "id" | "content" | "author"> & {
+  createdAt: Date | string
+  isOptimistic?: boolean
 }

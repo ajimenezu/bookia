@@ -47,9 +47,11 @@ import { es } from "date-fns/locale"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { BusinessType, getTerminology } from "@/lib/dictionaries"
+import type { AppointmentWithDetails, LocalNote } from "@/lib/appointments"
+import { formatPrice, formatDuration } from "@/lib/format"
 
 interface AppointmentDetailSheetProps {
-  appointment: any
+  appointment: AppointmentWithDetails | null | undefined
   isOpen: boolean
   onOpenChange: (open: boolean) => void
   shopId: string
@@ -96,24 +98,24 @@ export function AppointmentDetailSheet({
   const [isUpdatingNote, setIsUpdatingNote] = useState(false)
   
   // Optimistic UI state
-  const [localNotes, setLocalNotes] = useState<any[]>([])
+  const [localNotes, setLocalNotes] = useState<LocalNote[]>([])
 
-  // Sync local notes when appointment changes
-  useEffect(() => {
-    if (appointment?.notes) {
-      setLocalNotes(appointment.notes)
-    } else {
-      setLocalNotes([])
+  // Re-sync local state when the appointment prop or the open state changes
+  // (adjusting state during render instead of in an effect avoids an extra render pass).
+  const [synced, setSynced] = useState<{ appointment: typeof appointment; isOpen: boolean } | null>(null)
+  if (!synced || synced.appointment !== appointment || synced.isOpen !== isOpen) {
+    setSynced({ appointment, isOpen })
+
+    // Local (optimistic) notes follow the appointment
+    if (!synced || synced.appointment !== appointment) {
+      setLocalNotes(appointment?.notes ?? [])
     }
-  }, [appointment])
 
-  // Initialize form state when entering edit mode or when appointment changes
-  useEffect(() => {
+    // Initialize the edit form from the appointment
     if (appointment && isOpen) {
-      const apptDate = new Date(appointment.startTime)
-      setSelectedServices(appointment.services?.map((s: any) => s.id) || (appointment.serviceId ? [appointment.serviceId] : []))
+      setSelectedServices(appointment.services?.map((s) => s.id) || (appointment.serviceId ? [appointment.serviceId] : []))
       setSelectedStaff(appointment.staffId || "")
-      setSelectedDate(apptDate)
+      setSelectedDate(new Date(appointment.startTime))
       setSelectedTime(formatTime24h(appointment.startTime)) // Get HH:MM
       setCustomerName(appointment.customerName || "")
       setCustomerPhone(appointment.customerPhone || "")
@@ -123,16 +125,20 @@ export function AppointmentDetailSheet({
       setMode("preview") // Reset mode when closing
       setNotes("")
     }
-  }, [appointment, isOpen])
+  }
 
-  // Fetch slots whenever date or staff changes
+  // Fetch slots whenever date, staff or services change
+  const appointmentId = appointment?.id
   useEffect(() => {
     async function loadSlots() {
-      if (selectedDate && selectedStaff && mode === "edit" && appointment) {
+      if (selectedDate && selectedStaff && mode === "edit" && appointmentId) {
         setIsLoadingSlots(true)
         const dateStr = selectedDate.toISOString().split('T')[0]
         try {
-          const slots = await fetchAvailableSlots(shopId, selectedStaff, dateStr, appointment.id)
+          const slots = await fetchAvailableSlots(shopId, selectedStaff, dateStr, {
+            excludeAppointmentId: appointmentId,
+            serviceIds: selectedServices,
+          })
           setAvailableSlots(slots)
         } catch (error) {
           console.error(error)
@@ -142,12 +148,12 @@ export function AppointmentDetailSheet({
       }
     }
     loadSlots()
-  }, [selectedDate, selectedStaff, mode, shopId, appointment?.id])
+  }, [selectedDate, selectedStaff, selectedServices, mode, shopId, appointmentId])
 
   const isDirty = useMemo(() => {
     if (!appointment || mode !== "edit") return false
     
-    const initialServices = appointment.services?.map((s: any) => s.id) || (appointment.serviceId ? [appointment.serviceId] : [])
+    const initialServices = appointment.services?.map((s) => s.id) || (appointment.serviceId ? [appointment.serviceId] : [])
     const initialStaff = appointment.staffId || ""
     const apptDate = new Date(appointment.startTime)
     const initialDate = apptDate.toISOString().split('T')[0]
@@ -175,6 +181,7 @@ export function AppointmentDetailSheet({
   const activeCategory = firstSelectedService?.categories?.[0] || null
 
   const handleStatusUpdate = async (newStatus: AppointmentStatus) => {
+    if (!appointment) return
     setIsUpdating(true)
     try {
       const result = await updateAppointmentStatus(appointment.id, newStatus, shopId)
@@ -191,7 +198,7 @@ export function AppointmentDetailSheet({
       } else {
         toast.error(result.error || "Ocurrió un error")
       }
-    } catch (error) {
+    } catch {
       toast.error("Error de conexión")
     } finally {
       setIsUpdating(false)
@@ -199,11 +206,11 @@ export function AppointmentDetailSheet({
   }
 
   const handleAddNote = async () => {
-    if (!notes.trim()) return
+    if (!appointment || !notes.trim()) return
     
     const content = notes.trim()
     const tempId = `temp-${Date.now()}`
-    const optimisticNote = {
+    const optimisticNote: LocalNote = {
       id: tempId,
       content,
       createdAt: new Date().toISOString(),
@@ -231,7 +238,7 @@ export function AppointmentDetailSheet({
         setNotes(content)
         toast.error(result.error || "Error al agregar nota")
       }
-    } catch (error) {
+    } catch {
       setLocalNotes(prev => prev.filter(n => n.id !== tempId))
       setNotes(content)
       toast.error("Error de conexión")
@@ -262,11 +269,11 @@ export function AppointmentDetailSheet({
         router.refresh()
       } else {
         // Rollback
-        setLocalNotes(prev => prev.map(n => n.id === noteId ? { ...n, content: originalContent } : n))
+        setLocalNotes(prev => prev.map(n => n.id === noteId ? { ...n, content: originalContent ?? n.content } : n))
         toast.error(result.error || "Error al actualizar nota")
       }
-    } catch (error) {
-      setLocalNotes(prev => prev.map(n => n.id === noteId ? { ...n, content: originalContent } : n))
+    } catch {
+      setLocalNotes(prev => prev.map(n => n.id === noteId ? { ...n, content: originalContent ?? n.content } : n))
       toast.error("Error de conexión")
     } finally {
       setIsUpdatingNote(false)
@@ -289,18 +296,19 @@ export function AppointmentDetailSheet({
         setLocalNotes(originalNotes)
         toast.error(result.error || "Error al eliminar nota")
       }
-    } catch (error) {
+    } catch {
       setLocalNotes(originalNotes)
       toast.error("Error de conexión")
     }
   }
 
-  const startEdit = (note: any) => {
+  const startEdit = (note: LocalNote) => {
     setEditingNoteId(note.id)
     setEditContent(note.content)
   }
 
   const handleSaveEdit = async () => {
+    if (!appointment) return
     if (!selectedDate || !selectedTime || selectedServices.length === 0 || !selectedStaff) {
       toast.error("Por favor completa todos los campos")
       return
@@ -329,7 +337,7 @@ export function AppointmentDetailSheet({
       } else {
         toast.error(result.error || "Error al actualizar")
       }
-    } catch (error) {
+    } catch {
       toast.error("Error de conexión")
     } finally {
       setIsUpdating(false)
@@ -432,10 +440,10 @@ export function AppointmentDetailSheet({
                                 )}
                               </div>
                               <div className="flex flex-col items-end">
-                                <span className="text-xs font-bold text-primary">₡{s.price.toLocaleString()}</span>
+                                <span className="text-xs font-bold text-primary">{formatPrice(s.price)}</span>
                                 {hasPriceChanged && (
                                   <span className="text-[9px] text-muted-foreground line-through opacity-60">
-                                    Actual: ₡{currentService.price.toLocaleString()}
+                                    Actual: {formatPrice(currentService.price)}
                                   </span>
                                 )}
                               </div>
@@ -443,7 +451,7 @@ export function AppointmentDetailSheet({
                           );
                         })
                       ) : appointment.services?.length > 0 ? (
-                        appointment.services.map((s: any) => {
+                        appointment.services.map((s) => {
                           // Fallback: If only one service and we have priceAtBooking, use that as the historical price
                           const displayPrice = (appointment.services.length === 1 && appointment.priceAtBooking) 
                             ? appointment.priceAtBooking 
@@ -452,7 +460,7 @@ export function AppointmentDetailSheet({
                           return (
                             <div key={s.id} className="flex items-center justify-between rounded-lg bg-secondary/30 px-3 py-2 border border-border/50">
                               <span className="text-sm font-medium">{s.name}</span>
-                              <span className="text-xs font-bold text-primary">₡{displayPrice.toLocaleString()}</span>
+                              <span className="text-xs font-bold text-primary">{formatPrice(displayPrice)}</span>
                             </div>
                           );
                         })
@@ -544,7 +552,7 @@ export function AppointmentDetailSheet({
                       
                       {localNotes.length > 0 ? (
                         <div className="space-y-4">
-                          {localNotes.map((note: any) => (
+                          {localNotes.map((note) => (
                             <div 
                               key={note.id} 
                               className={cn(
@@ -707,7 +715,7 @@ export function AppointmentDetailSheet({
                         />
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-bold truncate">{s.name}</p>
-                          <p className="text-[10px] text-muted-foreground font-medium">₡{s.price.toLocaleString()} • {s.duration}min</p>
+                          <p className="text-[10px] text-muted-foreground font-medium">{formatPrice(s.price)} • {formatDuration(s.duration)}</p>
                         </div>
                         {isBlocked && (
                           <p className="absolute right-3 top-1/2 -translate-y-1/2 text-[9px] text-muted-foreground bg-muted px-2 py-0.5 rounded uppercase font-bold tracking-widest">
@@ -767,7 +775,7 @@ export function AppointmentDetailSheet({
                           selected={selectedDate}
                           onSelect={setSelectedDate}
                           disabled={(date) => date < new Date(new Date().setHours(0, 0, 0, 0))}
-                          initialFocus
+                          autoFocus
                           className="p-3"
                         />
                       </PopoverContent>

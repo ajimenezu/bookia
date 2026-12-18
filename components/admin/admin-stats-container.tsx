@@ -1,5 +1,6 @@
 import { AdminStats } from "./admin-stats"
-import { getAppointmentsInRange, calculateAppointmentPrice } from "@/lib/appointments"
+import { getAppointmentsInRange } from "@/lib/appointments"
+import { calculateAppointmentPrice } from "@/lib/appointment-pricing"
 import { toCRDate } from "@/lib/date-utils"
 import { BusinessType } from "@/lib/dictionaries"
 
@@ -22,7 +23,7 @@ export async function AdminStatsContainer({ shopId, businessType }: { shopId: st
   )
 
   const totalBookings = validAppointments.length
-  const totalRevenue = validAppointments.reduce((sum: number, app: any) => {
+  const totalRevenue = validAppointments.reduce((sum, app) => {
     // Use centralized price calculation logic (handles snapshots and multi-services)
     return sum + calculateAppointmentPrice(app)
   }, 0)

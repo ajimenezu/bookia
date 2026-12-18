@@ -1,5 +1,5 @@
 "use client"
-import { useTransition } from "react"
+import { useState, useTransition } from "react"
 
 import Link from "next/link"
 import Image from "next/image"
@@ -43,6 +43,7 @@ interface ShopNavbarProps {
 
 export function ShopNavbar({ shop, user, role, showScheduleButton = true }: ShopNavbarProps) {
   const [isPending, startTransition] = useTransition()
+  const [bugReportOpen, setBugReportOpen] = useState(false)
   const t = getTerminology(shop.businessType)
   return (
     <header className="sticky top-0 z-50 border-b border-border bg-card/80 backdrop-blur-lg">
@@ -121,15 +122,15 @@ export function ShopNavbar({ shop, user, role, showScheduleButton = true }: Shop
                         <span>Panel administrativo</span>
                       </Link>
                     </DropdownMenuItem>
-                    <ReportBugModal>
-                      <DropdownMenuItem 
-                        onSelect={(e) => e.preventDefault()}
-                        className="cursor-pointer rounded-lg py-2.5 font-medium text-sm hover:bg-sidebar-accent"
-                      >
-                        <Bug className="mr-3 h-4 w-4 text-primary" />
-                        <span>Reportar Problema</span>
-                      </DropdownMenuItem>
-                    </ReportBugModal>
+                    {/* The modal is rendered outside the menu (below): inside it, it would be
+                        unmounted with the menu, e.g. when the file picker takes focus. */}
+                    <DropdownMenuItem
+                      onSelect={() => setBugReportOpen(true)}
+                      className="cursor-pointer rounded-lg py-2.5 font-medium text-sm hover:bg-sidebar-accent"
+                    >
+                      <Bug className="mr-3 h-4 w-4 text-primary" />
+                      <span>Reportar Problema</span>
+                    </DropdownMenuItem>
                   </>
                 )}
                 <DropdownMenuSeparator className="bg-sidebar-border mx-1" />
@@ -149,6 +150,9 @@ export function ShopNavbar({ shop, user, role, showScheduleButton = true }: Shop
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+          )}
+          {user && (role === "SUPER_ADMIN" || role === "OWNER" || role === "STAFF") && (
+            <ReportBugModal open={bugReportOpen} onOpenChange={setBugReportOpen} />
           )}
         </div>
       </div>

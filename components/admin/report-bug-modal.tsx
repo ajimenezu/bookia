@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { usePathname } from "next/navigation"
 import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -32,9 +32,26 @@ const bugReportSchema = z.object({
 
 type BugReportValues = z.infer<typeof bugReportSchema>
 
-export function ReportBugModal({ children }: { children: React.ReactNode }) {
+interface ReportBugModalProps {
+  /** Trigger element. Omit when the modal is opened from outside via `open`. */
+  children?: React.ReactNode
+  /**
+   * Controlled mode. Use it when the trigger lives inside a menu or popover: if the
+   * dialog is rendered inside the menu, it is unmounted together with the menu as soon
+   * as the menu closes (e.g. when the OS file picker takes focus).
+   */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}
+
+export function ReportBugModal({ children, open: controlledOpen, onOpenChange }: ReportBugModalProps) {
   const pathname = usePathname()
-  const [open, setOpen] = useState(false)
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
+  const open = controlledOpen ?? uncontrolledOpen
+  const setOpen = (value: boolean) => {
+    if (controlledOpen === undefined) setUncontrolledOpen(value)
+    onOpenChange?.(value)
+  }
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [files, setFiles] = useState<File[]>([])
   const [submitError, setSubmitError] = useState<string | null>(null)
@@ -48,14 +65,16 @@ export function ReportBugModal({ children }: { children: React.ReactNode }) {
     },
   })
 
-  // Whenever modal opens, make sure URL is fresh
+  // Whenever the modal opens (from its trigger or from outside), make sure the URL is fresh.
+  useEffect(() => {
+    if (open) form.setValue("url", window.location.href)
+  }, [open, form])
+
   const handleOpenChange = (newOpen: boolean) => {
     if (isSubmitting) return
     setOpen(newOpen)
     setSubmitError(null)
-    if (newOpen) {
-      form.setValue("url", typeof window !== "undefined" ? window.location.href : pathname)
-    } else {
+    if (!newOpen) {
       form.reset()
       setFiles([])
     }
@@ -160,9 +179,11 @@ export function ReportBugModal({ children }: { children: React.ReactNode }) {
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        {children}
-      </DialogTrigger>
+      {children && (
+        <DialogTrigger asChild>
+          {children}
+        </DialogTrigger>
+      )}
       <DialogContent className="sm:max-w-[500px] max-h-[90dvh] overflow-y-auto">
         <form onSubmit={form.handleSubmit(onSubmit)}>
           <DialogHeader>
@@ -263,7 +284,7 @@ export function ReportBugModal({ children }: { children: React.ReactNode }) {
             <Button 
               type="button" 
               variant="outline" 
-              onClick={() => setOpen(false)}
+              onClick={() => handleOpenChange(false)}
               disabled={isSubmitting}
             >
               Cancelar

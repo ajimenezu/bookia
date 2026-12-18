@@ -14,7 +14,6 @@ import {
   History,
   RotateCcw,
   Trash2,
-  ExternalLink
 } from "lucide-react"
 import { AppointmentStatus } from "@prisma/client"
 import Link from "next/link"
@@ -180,20 +179,20 @@ export function AppointmentCard({ appointment, currentShopSlug }: { appointment:
         </div>
       </div>
 
-      <div className="flex items-center justify-between pt-2">
-        {appointment.price && (
+      <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
+        {appointment.price ? (
           <div className="text-lg font-black text-primary">
             {formatPrice(appointment.price)}
           </div>
-        )}
-        
-        <div className="flex flex-wrap items-center gap-2 ml-auto">
-          {isUpcoming && (
+        ) : null}
+
+        {isUpcoming && (
+          <div className="grid grid-cols-2 gap-2 sm:ml-auto sm:flex sm:items-center">
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <button
                   disabled={isCancelling}
-                  className="flex h-10 items-center justify-center gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-4 text-xs font-black uppercase tracking-widest text-destructive transition-all hover:bg-destructive hover:text-destructive-foreground disabled:opacity-50"
+                  className="flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-destructive/20 bg-destructive/5 px-4 text-xs font-black uppercase tracking-widest text-destructive transition-all hover:bg-destructive hover:text-destructive-foreground disabled:opacity-50"
                 >
                   <Trash2 className="h-4 w-4" />
                   {isCancelling ? "Cancelando..." : "Cancelar"}
@@ -224,24 +223,16 @@ export function AppointmentCard({ appointment, currentShopSlug }: { appointment:
                 </AlertDialogFooter>
               </AlertDialogContent>
             </AlertDialog>
-          )}
-          
-          <Link
-            href={`/schedule?rescheduleId=${appointment.id}`}
-            className="flex h-10 items-center justify-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-4 text-xs font-black uppercase tracking-widest text-primary transition-all hover:bg-primary hover:text-primary-foreground"
-          >
-            <RotateCcw className="h-4 w-4" />
-            Reagendar
-          </Link>
-          
-          <Link
-            href="/"
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-muted/20 text-muted-foreground transition-all hover:bg-muted hover:text-foreground"
-            title="Ir al negocio"
-          >
-            <ExternalLink className="h-4 w-4" />
-          </Link>
-        </div>
+
+            <Link
+              href={`/schedule?rescheduleId=${appointment.id}`}
+              className="flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-primary/20 bg-primary/5 px-4 text-xs font-black uppercase tracking-widest text-primary transition-all hover:bg-primary hover:text-primary-foreground"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Reagendar
+            </Link>
+          </div>
+        )}
       </div>
     </div>
   )

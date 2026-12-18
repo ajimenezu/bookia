@@ -231,6 +231,14 @@ export async function createBooking(rawData: unknown) {
     if (!isAdminBooking && existing.customerId !== customerId) {
       throw new Error("No tienes permiso para reagendar esta cita")
     }
+    // Customers may only move upcoming, active appointments. Rescheduling resets the status to
+    // CONFIRMED, so allowing it on past/cancelled/completed ones would rewrite history.
+    if (
+      !isAdminBooking &&
+      (!["PENDING", "CONFIRMED"].includes(existing.status) || existing.startTime <= new Date())
+    ) {
+      throw new Error("Esta cita ya no se puede reagendar")
+    }
 
     appointment = await prisma.appointment.update({
       where: { id: rescheduleId },
